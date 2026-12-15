@@ -133,6 +133,10 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 .historico li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .historico time{display:block;color:var(--dim);font-size:12px}
 .analise ul{margin:6px 0;padding-left:18px}
+/* criação do biolink */
+.previa{display:block;width:100%;max-width:390px;height:min(844px,78vh);border:1px solid var(--line);border-radius:22px;background:var(--white);margin:12px auto 4px}
+#ficha ul{margin:6px 0;padding-left:18px}
+#ficha input[type=file]{padding:8px}
 #motivo{margin:auto;width:min(380px,calc(100vw - 32px));border:1px solid var(--line);border-radius:22px;padding:22px}
 #motivo select{margin:12px 0 16px}
 

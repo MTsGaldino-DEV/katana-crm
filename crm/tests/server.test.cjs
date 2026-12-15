@@ -13,14 +13,14 @@ const doMaps = (nome, lugar) => ({
 });
 
 // Abre o servidor em porta 0, numa pasta temporária, e fecha no fim do teste.
-async function abrir(t, { capturarMaps, semente = true } = {}) {
+async function abrir(t, { capturarMaps, semente = true, ...extras } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-server-'));
   if (semente) {
     await fs.mkdir(path.join(dataDir, 'capturas'));
     await fs.writeFile(path.join(dataDir, 'capturas', 'maps-antiga.json'),
       JSON.stringify({ consulta: 'barbearias em gv', leads: [doMaps('Barbearia Um', 'um')] }));
   }
-  const server = createServer({ dataDir, capturarMaps });
+  const server = createServer({ dataDir, capturarMaps, raiz: path.join(dataDir, 'raiz'), ...extras });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await new Promise((resolve) => server.close(resolve));
@@ -143,4 +143,131 @@ test('configuração e arquivos estáticos ausentes', async (t) => {
   assert.equal((await enviar('PUT', '/api/config', { entradaCents: -1 })).status, 400);
   assert.equal((await json('/api/leads')).corpo.leads.length, 0);
   assert.equal((await json('/nao-existe.js')).status, 404);
+});
+
+// ---- Entrega 2: questionário, anexos, fila de criação, integrações ----
+const criadorFalso = () => {
+  const chamadas = { criar: [], ajustar: [] };
+  let liberar;
+  const portao = new Promise((ok) => { liberar = ok; });
+  return {
+    chamadas, liberar,
+    async criar(id, dados, progresso) { chamadas.criar.push({ id, dados }); progresso('Montando'); await portao; },
+    async ajustar(id, dados) { chamadas.ajustar.push({ id, dados }); await portao; },
+  };
+};
+const respostas = { nome: 'MK Barbearia', endereco: 'Rua A, 1', telefone: '(33) 98839-8451', linkMaps: 'https://maps.app.goo.gl/x', instagram: '@mkbarbearia82', links: ['https://exemplo.test/agenda'] };
+async function leadAprovado(json, enviar) {
+  const { corpo: { leads } } = await json('/api/leads');
+  await enviar('PATCH', `/api/leads/${leads[0].id}`, { status: 'criar' });
+  return leads[0].id;
+}
+const anexar = (base, id, nome, corpo = 'x') => fetch(`${base}/api/leads/${id}/anexos/${encodeURIComponent(nome)}`, { method: 'PUT', headers: { origin: base, 'content-type': 'application/octet-stream' }, body: corpo });
+
+test('anexo com pasta no nome ou extensão estranha é recusado', async (t) => {
+  const { base, json, enviar } = await abrir(t, { limiteAnexo: 10 });
+  const id = await leadAprovado(json, enviar);
+  for (const nome of ['../fora.jpg', 'a/b.jpg', 'a\\b.jpg', 'programa.exe', 'foto', '.hidden.jpg', 'link-1.png', 'x'.repeat(200) + '.jpg']) {
+    assert.equal((await anexar(base, id, nome)).status, 400, nome);
+  }
+  assert.equal((await anexar(base, `${'a'.repeat(64)}`, 'foto.jpg')).status, 404);
+  assert.equal((await anexar(base, id, 'foto.jpg', 'x'.repeat(11))).status, 413);
+  assert.equal((await anexar(base, id, 'foto.jpg', 'imagem')).status, 200);
+  assert.equal((await anexar(base, id, 'video.MP4', 'v')).status, 200);
+  const { corpo } = await json(`/api/leads/${id}/anexos`);
+  assert.deepEqual(corpo.anexos.map((a) => a.nome).sort(), ['foto.jpg', 'video.MP4']);
+});
+
+test('criar põe o lead em Criando e na fila', async (t) => {
+  const criador = criadorFalso();
+  const { json, enviar } = await abrir(t, { criador });
+  t.after(() => criador.liberar());
+  const id = await leadAprovado(json, enviar);
+
+  assert.equal((await enviar('POST', `/api/leads/${id}/criar`, { ...respostas, instagram: 'dois ou mais' })).status, 400);
+  assert.equal((await enviar('POST', `/api/leads/${id}/criar`, { ...respostas, links: ['javascript:alert(1)'] })).status, 400);
+  assert.equal((await enviar('POST', `/api/leads/${id}/criar`, { ...respostas, nome: '' })).status, 400);
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'criar');
+
+  const r = await enviar('POST', `/api/leads/${id}/criar`, respostas);
+  assert.equal(r.status, 202);
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'criando');
+  const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+  assert.equal(lead.instagram, '@mkbarbearia82'); // o questionário preenche a ficha
+  assert.deepEqual(lead.links, ['https://exemplo.test/agenda']);
+  await new Promise((ok) => setTimeout(ok, 30));
+  const { corpo: criacao } = await json(`/api/leads/${id}/criacao`);
+  assert.equal(criacao.estado, 'rodando');
+  assert.equal(criacao.progresso, 'Montando');
+  assert.deepEqual(criador.chamadas.criar[0].dados.links, ['https://exemplo.test/agenda']);
+  // já foi: não entra de novo
+  assert.equal((await enviar('POST', `/api/leads/${id}/criar`, respostas)).status, 400);
+});
+
+test('arrastar para Enviar prospecção sem página publicada é recusado', async (t) => {
+  const { json, enviar } = await abrir(t);
+  const id = await leadAprovado(json, enviar);
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'enviar' })).status, 400);
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'revisar' })).status, 400);
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'criar');
+});
+
+test('tentar de novo, ajustar e descartar a página', async (t) => {
+  let falhar = true;
+  const ajustes = [];
+  const criador = ({ store }) => ({
+    async criar(id) {
+      if (falhar) throw new Error('Build falhou');
+      await store.update(id, (r) => { r.slug = 'mk'; });
+      await store.setStatus(id, 'revisar', { sistema: true });
+    },
+    async ajustar(id, dados) { ajustes.push(dados.texto); await store.setStatus(id, 'revisar', { sistema: true }); },
+  });
+  const { json, enviar } = await abrir(t, { criador });
+  const id = await leadAprovado(json, enviar);
+  const espera = async () => {
+    for (let i = 0; i < 100; i++) {
+      const { corpo } = await json(`/api/leads/${id}/criacao`);
+      if (!['fila', 'rodando'].includes(corpo.estado)) return corpo;
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+    throw new Error('A fila não terminou.');
+  };
+
+  await enviar('POST', `/api/leads/${id}/criar`, respostas);
+  const falha = await espera();
+  assert.equal(falha.estado, 'falhou');
+  assert.match(falha.erro, /Build falhou/);
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'criando');
+
+  falhar = false;
+  assert.equal((await enviar('POST', `/api/leads/${id}/tentar`, {})).status, 202);
+  assert.equal((await espera()).estado, 'pronto');
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'revisar');
+  assert.equal((await enviar('POST', `/api/leads/${id}/tentar`, {})).status, 409); // só o que falhou
+
+  assert.equal((await enviar('POST', `/api/leads/${id}/ajustar`, { texto: '' })).status, 400);
+  assert.equal((await enviar('POST', `/api/leads/${id}/ajustar`, { texto: 'mude a cor' })).status, 202);
+  assert.equal((await espera()).estado, 'pronto');
+  assert.deepEqual(ajustes, ['mude a cor']);
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'revisar');
+
+  assert.equal((await enviar('POST', `/api/leads/${id}/descartar-pagina`, {})).status, 200);
+  const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+  assert.equal(lead.status, 'criar');
+  assert.ok(!lead.slug);
+  assert.equal((await enviar('POST', `/api/leads/${id}/descartar-pagina`, {})).status, 400); // já não há página
+});
+
+test('integrações: estado do Instagram e conexão em segundo plano', async (t) => {
+  let abriu = 0;
+  const instagram = { estado: async () => ({ conectado: false }), conectar: async () => { abriu++; await new Promise((ok) => setTimeout(ok, 30)); } };
+  const { json, enviar } = await abrir(t, { instagram });
+  assert.deepEqual((await json('/api/integracoes')).corpo.instagram, { conectado: false, conectando: false });
+  assert.equal((await enviar('POST', '/api/integracoes/instagram/conectar', {})).status, 202);
+  assert.equal((await enviar('POST', '/api/integracoes/instagram/conectar', {})).status, 409);
+  assert.equal((await json('/api/integracoes')).corpo.instagram.conectando, true);
+  await new Promise((ok) => setTimeout(ok, 80));
+  assert.equal((await json('/api/integracoes')).corpo.instagram.conectando, false);
+  assert.equal(abriu, 1);
 });

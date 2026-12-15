@@ -266,7 +266,7 @@ test('preço salvo continua depois de recarregar', async (t) => {
 test('configurações: valor inválido é recusado e mensagens são salvas', async (t) => {
   const { page, erros, base } = await abrirUi(t, []);
   await page.click('aside button[data-t=config]');
-  assert.equal(await page.locator('[data-aba=integra]').getByText('Em breve').count(), 2);
+  assert.equal(await page.locator('[data-aba=integra]').getByText('Em breve').count(), 1);
   await page.click('#abas button[data-a=precos]');
   await page.fill('#cfg-entrada', 'abc');
   await page.click('[data-aba=precos] button:has-text("Salvar")');
@@ -291,5 +291,89 @@ test('captura e configurações em 390px não rolam para o lado', async (t) => {
   await page.click('aside button[data-t=config]');
   await cabe('integrações');
   for (const aba of ['precos', 'msgs']) { await page.click(`#abas button[data-a=${aba}]`); await cabe(aba); }
+  assert.deepEqual(erros, []);
+});
+
+// ---- Entrega 2: questionário e revisão ----
+const instagramFalso = { estado: async () => ({ conectado: true, conectadoEm: '2026-12-15T10:00:00.000Z' }), conectar: async () => {} };
+
+test('questionário envia os links acrescentados', async (t) => {
+  const recebidos = [];
+  const criador = { criar: async (id, dados) => { recebidos.push(dados); }, ajustar: async () => {} };
+  const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso } });
+  await irParaLeads(page);
+  await cartoes(page, 'avaliar').first().click();
+  await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
+  await page.locator('#ficha button', { hasText: 'Criar biolink' }).waitFor();
+  // os dados do lead já vêm preenchidos
+  assert.equal(await page.inputValue('#q-nome'), 'Barbearia Um');
+  assert.equal(await page.inputValue('#q-endereco'), 'Rua a, 1');
+
+  await page.fill('#q-instagram', '@mkbarbearia82');
+  await page.fill('#q-maps', 'https://maps.app.goo.gl/x');
+  await page.locator('#ficha button', { hasText: 'Acrescentar link' }).click();
+  await page.locator('#ficha .q-link').last().fill('https://exemplo.test/agenda');
+  await page.locator('#ficha button', { hasText: 'Acrescentar link' }).click();
+  await page.locator('#ficha .q-link').last().fill('https://exemplo.test/tiktok');
+  await page.locator('#ficha button', { hasText: 'Criar biolink' }).click();
+
+  await page.locator('#ficha .pill', { hasText: 'Criando' }).waitFor();
+  assert.equal(recebidos.length, 1);
+  assert.equal(recebidos[0].instagram, '@mkbarbearia82');
+  assert.equal(recebidos[0].linkMaps, 'https://maps.app.goo.gl/x');
+  assert.deepEqual(recebidos[0].links, ['https://exemplo.test/agenda', 'https://exemplo.test/tiktok']);
+  assert.deepEqual(erros, []);
+});
+
+test('link inválido no questionário mostra o erro e mantém o que foi digitado', async (t) => {
+  const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador: { criar: async () => {}, ajustar: async () => {} }, instagram: instagramFalso } });
+  await irParaLeads(page);
+  await cartoes(page, 'avaliar').first().click();
+  await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
+  await page.fill('#q-instagram', '@mk');
+  await page.locator('#ficha button', { hasText: 'Acrescentar link' }).click();
+  await page.locator('#ficha .q-link').last().fill('javascript:alert(1)');
+  await page.locator('#ficha button', { hasText: 'Criar biolink' }).click();
+  await page.locator('#f-aviso', { hasText: 'http' }).waitFor();
+  assert.equal(await page.inputValue('#q-instagram'), '@mk');
+  assert.equal(await page.locator('#ficha button', { hasText: 'Criar biolink' }).isEnabled(), true);
+  assert.deepEqual(erros, []);
+});
+
+test('revisão mostra a prévia, o que não foi achado e aceita pedido de ajuste', async (t) => {
+  const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-raiz-'));
+  t.after(() => fs.rm(raiz, { recursive: true, force: true }));
+  await fs.mkdir(path.join(raiz, 'out'));
+  await fs.writeFile(path.join(raiz, 'out', 'mk.html'), '<p>prévia</p>');
+  const ajustes = [];
+  let liberar;
+  const portao = new Promise((r) => { liberar = r; });
+  const criador = ({ store }) => ({
+    criar: async (id) => {
+      await store.update(id, (r) => { Object.assign(r, { slug: 'mk', naoAchado: ['serviços e preços'], suposto: ['texto dos botões'] }); });
+      await store.setStatus(id, 'revisar', { sistema: true });
+    },
+    ajustar: async (id, dados) => { ajustes.push(dados.texto); await portao; await store.setStatus(id, 'revisar', { sistema: true }); },
+  });
+  const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso, raiz } });
+  await irParaLeads(page);
+  await cartoes(page, 'avaliar').first().click();
+  await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
+  await page.fill('#q-instagram', '@mk');
+  await page.locator('#ficha button', { hasText: 'Criar biolink' }).click();
+
+  await page.locator('#ficha .pill', { hasText: 'Revisar' }).waitFor({ timeout: 10000 });
+  const quadro = page.locator('#ficha iframe');
+  await quadro.waitFor();
+  assert.match(await quadro.getAttribute('src'), /^http:\/\/127\.0\.0\.1:3201\/mk$/);
+  assert.match(await page.locator('#ficha').textContent(), /serviços e preços/);
+  assert.match(await page.locator('#ficha').textContent(), /texto dos botões/);
+
+  await page.fill('#q-ajuste', 'deixe o título maior');
+  await page.locator('#ficha button', { hasText: 'Pedir ajuste' }).click();
+  await page.locator('#ficha .pill', { hasText: 'Criando' }).waitFor();
+  liberar();
+  await page.locator('#ficha .pill', { hasText: 'Revisar' }).waitFor({ timeout: 10000 });
+  assert.deepEqual(ajustes, ['deixe o título maior']);
   assert.deepEqual(erros, []);
 });

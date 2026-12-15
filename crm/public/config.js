@@ -1,4 +1,4 @@
-// Tela Configurações: integrações (em breve), preços e contas do dono, modelos de mensagem.
+// Tela Configurações: integrações, preços e contas do dono, modelos de mensagem.
 // Preços aparecem em reais na tela e viajam como centavos inteiros.
 const NOMES_MENSAGEM = {
   abertura: 'Abertura', apresentacao: 'Apresentação', antesPreco: 'Antes do preço', preco: 'Preço',
@@ -60,3 +60,24 @@ $('#cfg-salvar-precos').onclick = () => {
 };
 $('#cfg-salvar-msgs').onclick = () => salvarConfig({ mensagens: Object.fromEntries($$('#msg-lista textarea').map((t) => [t.dataset.nome, t.value])) });
 $('aside button[data-t=config]').addEventListener('click', carregarConfig);
+
+// Integrações: o Instagram abre uma janela do navegador para o dono entrar; a tela só mostra o estado.
+let esperaInstagram = null;
+async function carregarIntegracoes() {
+  clearTimeout(esperaInstagram);
+  let ig;
+  try { ig = (await api('/api/integracoes')).instagram; } catch (erro) { $('#ig-estado').textContent = erro.message; return; }
+  const botao = $('#ig-conectar');
+  botao.disabled = ig.conectando;
+  botao.textContent = ig.conectado ? 'Reconectar' : 'Conectar';
+  $('#ig-estado').textContent = ig.conectando ? 'Aguardando o login na janela que abriu…'
+    : ig.erro ? `Não conectou: ${ig.erro}`
+    : ig.conectado ? `Conectado${ig.conectadoEm ? ` em ${new Date(ig.conectadoEm).toLocaleString('pt-BR')}` : ''}.` : 'Não conectado.';
+  if (ig.conectando) esperaInstagram = setTimeout(carregarIntegracoes, 2000);
+}
+$('#ig-conectar').onclick = async () => {
+  try { await api('/api/integracoes/instagram/conectar', { method: 'POST', body: {} }); }
+  catch (erro) { aviso(erro.message, false, $('#cfg-aviso')); }
+  carregarIntegracoes();
+};
+$('aside button[data-t=config]').addEventListener('click', carregarIntegracoes);

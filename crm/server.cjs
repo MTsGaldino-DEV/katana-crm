@@ -2,11 +2,19 @@
 // Base: server.cjs do MTsGaldino-SuperCRM (Host/Origin/Content-Type, corpo com limite, captura em segundo plano).
 const http = require('node:http');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
+const { createWriteStream } = require('node:fs');
+const { pipeline } = require('node:stream/promises');
+const { Transform } = require('node:stream');
 const { createStore } = require('./lib/store.cjs');
 const { createConfig } = require('./lib/config.cjs');
 const { tarefasDeHoje, dataSP } = require('./lib/hoje.cjs');
 const { STATUSES, MOTIVOS } = require('./lib/status.cjs');
+const { createQueue } = require('./lib/queue.cjs');
+const { createCreator } = require('./lib/creator.cjs');
+const { createInstagram, handleDe } = require('./lib/instagram.cjs');
+const site = require('./lib/site.cjs');
 
 const CSP = "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; " +
   "img-src 'self' data:; frame-src http://127.0.0.1:3201; base-uri 'none'; frame-ancestors 'none'";
@@ -20,12 +28,22 @@ const PASTA_FONTES = path.join(__dirname, '..', 'docs', 'design', 'fonts');
 const ID_LEAD = /^[a-f0-9]{64}$/;
 const LIMITE_CORPO = 131072; // PATCH de lead e PUT de configuração (observações chegam a 20.000 caracteres)
 const LIMITE_CORPO_CAPTURA = 4096;
+const LIMITE_ANEXO = 200 * 1024 * 1024;
+const MAX_ANEXOS = 60;
+const PORTA_PREVIAS = 3201;
+// Um nome só, com extensão de imagem ou vídeo; os nomes que o sistema gera (link-, folha-, shot) ficam de fora.
+const nomeDeAnexo = (nome) => typeof nome === 'string' && nome.length <= 100 && /^[A-Za-z0-9][\w.-]*\.(jpe?g|png|webp|mp4|mov)$/i.test(nome) &&
+  !nome.includes('..') && !/^(link-|folha-|shot)/i.test(nome);
+const enderecoWeb = (v) => { try { return /^https?:$/.test(new URL(v).protocol) && v.length <= 2000; } catch { return false; } };
+const textoLivre = (v, max) => typeof v === 'string' && v.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v);
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const objeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const textoCurto = (v) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 100 && !/[\u0000-\u001f]/.test(v);
 
-function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, osm } = {}) {
+function createServer({
+  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO,
+} = {}) {
   const config = createConfig(dataDir);
   const store = createStore(dataDir, {
     precos: async () => { const { entradaCents, mensalidadeCents } = await config.read(); return { entradaCents, mensalidadeCents }; },
@@ -35,6 +53,16 @@ function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, os
     ...opcoes, keepBrowserOpen: false, outputDir: path.join(dataDir, 'maps-bruto'),
   });
   let job = { status: 'idle', stage: '', found: 0, collected: 0, total: 0 };
+
+  // Criação do biolink: fila única, o Claude em segundo plano e a sessão do Instagram do dono.
+  instagram ??= createInstagram({ dir: path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'prospec-crm', 'instagram') });
+  const dirAnexos = path.join(dataDir, 'anexos');
+  criador = typeof criador === 'function' ? criador({ store, raiz }) : criador ?? createCreator({ raiz, store, instagram, anexosDir: dirAnexos });
+  let publicador = async () => { throw new Error('A publicação ainda não está disponível.'); };
+  const fila = createQueue(dataDir, {
+    criar: (...a) => criador.criar(...a), ajustar: (...a) => criador.ajustar(...a), publicar: (...a) => publicador(...a),
+  });
+  let conexao = { conectando: false, erro: null };
 
   async function lerCorpo(req, limite) {
     if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') throw fail(415, 'Envie os dados em JSON.');
@@ -80,13 +108,134 @@ function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, os
     });
   }
 
+  async function exigirLead(id) {
+    if (!ID_LEAD.test(id)) throw fail(404, 'Lead não encontrado.');
+    return store.getLead(id);
+  }
+
+  async function listarAnexos(id) {
+    const arquivos = await fs.readdir(path.join(dirAnexos, id)).catch(() => []);
+    return Promise.all(arquivos.filter(nomeDeAnexo).map(async (nome) => ({ nome, bytes: (await fs.stat(path.join(dirAnexos, id, nome))).size })));
+  }
+
+  // O corpo é o arquivo. Grava num temporário e só renomeia se coube no limite.
+  async function receberAnexo(req, id, nome) {
+    if (!nomeDeAnexo(nome)) throw fail(400, 'Nome de arquivo inválido: use só o nome, com extensão jpg, jpeg, png, webp, mp4 ou mov.');
+    await exigirLead(id);
+    const tamanho = Number(req.headers['content-length']);
+    if (!Number.isInteger(tamanho) || tamanho <= 0) throw fail(411, 'Envie o arquivo com o tamanho informado.');
+    if (tamanho > limiteAnexo) throw fail(413, 'O arquivo passa do limite de 200 MB.');
+    if ((await listarAnexos(id)).filter((a) => a.nome !== nome).length >= MAX_ANEXOS) throw fail(400, `No máximo ${MAX_ANEXOS} anexos por lead.`);
+    const pasta = path.join(dirAnexos, id);
+    await fs.mkdir(pasta, { recursive: true });
+    const temporario = path.join(pasta, `${nome}.${process.pid}.tmp`);
+    let bytes = 0;
+    const limite = new Transform({
+      transform(pedaco, _, ok) {
+        bytes += pedaco.length;
+        ok(bytes > limiteAnexo ? fail(413, 'O arquivo passa do limite de 200 MB.') : null, pedaco);
+      },
+    });
+    try {
+      await pipeline(req, limite, createWriteStream(temporario));
+      await fs.rename(temporario, path.join(pasta, nome));
+    } finally { await fs.rm(temporario, { force: true }); }
+  }
+
+  // Respostas do questionário. O Instagram e os links viram caminho de pasta e pedido de rede: validados aqui.
+  function respostasDoQuestionario(corpo) {
+    const campos = ['nome', 'endereco', 'telefone', 'linkMaps', 'instagram', 'links'];
+    if (!objeto(corpo) || Object.keys(corpo).some((c) => !campos.includes(c))) throw fail(400, 'Questionário inválido.');
+    const { nome, endereco = '', telefone = '', linkMaps = '', instagram: ig = '', links = [] } = corpo;
+    if (typeof nome !== 'string' || !nome.trim() || !textoLivre(nome, 120)) throw fail(400, 'Informe o nome da barbearia.');
+    if (![endereco, telefone].every((v) => textoLivre(v, 300))) throw fail(400, 'Endereço ou telefone inválido.');
+    if (linkMaps && !enderecoWeb(linkMaps)) throw fail(400, 'O link do Maps deve começar com http:// ou https://.');
+    if (!Array.isArray(links) || links.length > 20 || !links.every(enderecoWeb)) throw fail(400, 'Os links devem começar com http:// ou https:// (até 20).');
+    if (!textoLivre(ig, 300)) throw fail(400, 'Instagram inválido.');
+    if (ig.trim() && !handleDe(ig)) throw fail(400, 'Instagram inválido: use o @ ou o endereço do perfil.');
+    return { nome: nome.trim(), endereco: endereco.trim(), telefone: telefone.trim(), linkMaps: linkMaps.trim(), instagram: ig.trim(), links: links.map((l) => l.trim()) };
+  }
+
+  // Põe o lead em Criando e na fila; se a fila recusar, o lead volta ao status de antes.
+  async function iniciarTarefa(id, tipo, dados, anterior) {
+    await store.setStatus(id, 'criando', { sistema: true });
+    try { await fila.enfileirar(tipo, id, dados); }
+    catch (erro) { await store.setStatus(id, anterior, { sistema: true }); throw erro; }
+  }
+
+  async function criarBiolink(id, corpo) {
+    const lead = await exigirLead(id);
+    if (lead.status !== 'criar') throw fail(400, 'Este lead não está em Criar biolink.');
+    const dados = respostasDoQuestionario(corpo);
+    if (!dados.instagram && !(await listarAnexos(id)).length) throw fail(400, 'Informe o Instagram ou anexe fotos da barbearia.');
+    site.slugDe(dados.instagram, dados.nome); // recusa nome sem letras
+    const { nome, endereco, telefone, linkMaps, instagram: ig, links } = dados;
+    await store.patchLead(id, { dados: { nome, endereco, telefone, linkMaps, instagram: ig, links } });
+    await iniciarTarefa(id, 'criar', dados, 'criar');
+  }
+
+  async function situacaoDaCriacao(id) {
+    const lead = await exigirLead(id);
+    const item = fila.situacao(id);
+    const pronta = lead.slug && await fs.access(path.join(raiz, 'out', `${lead.slug}.html`)).then(() => true, () => false);
+    return {
+      estado: item?.estado ?? (pronta ? 'pronto' : null), tipo: item?.tipo ?? null, progresso: item?.progresso ?? '', erro: item?.erro ?? null,
+      naoAchado: lead.naoAchado ?? [], suposto: lead.suposto ?? [], slug: lead.slug ?? null,
+      previaUrl: pronta ? `http://127.0.0.1:${PORTA_PREVIAS}/${lead.slug}` : null,
+    };
+  }
+
+  async function ajustarBiolink(id, corpo) {
+    const lead = await exigirLead(id);
+    if (lead.status !== 'revisar' || !lead.slug) throw fail(400, 'Só dá para pedir ajuste de uma página em Revisar.');
+    if (!objeto(corpo) || typeof corpo.texto !== 'string' || !corpo.texto.trim() || !textoLivre(corpo.texto, 1000)) throw fail(400, 'Descreva o ajuste em até 1.000 caracteres.');
+    await iniciarTarefa(id, 'ajustar', { texto: corpo.texto.trim() }, 'revisar');
+  }
+
+  async function tentarDeNovo(id) {
+    const lead = await exigirLead(id);
+    if (fila.situacao(id)?.estado !== 'falhou') throw fail(409, 'Só dá para tentar de novo o que falhou.');
+    if (lead.status !== 'criando') await store.setStatus(id, 'criando', { sistema: true });
+    await fila.tentarDeNovo(id);
+  }
+
+  // Tira a página do caminho (arquivada, não apagada) e volta ao questionário.
+  async function descartarPagina(id) {
+    const lead = await exigirLead(id);
+    const item = fila.situacao(id);
+    if (['fila', 'rodando'].includes(item?.estado)) throw fail(409, 'A criação está em andamento. Espere terminar.');
+    const falhou = lead.status === 'criando' && item?.estado === 'falhou';
+    if (lead.status !== 'revisar' && !falhou) throw fail(400, 'Este lead não tem página para descartar.');
+    if (lead.slug) await site.arquivar(raiz, lead.slug, 'descartada');
+    await store.update(id, (registro) => { registro.slug = null; registro.naoAchado = []; registro.suposto = []; });
+    await store.setStatus(id, 'criar', { sistema: true });
+  }
+
+  async function estadoDasIntegracoes() {
+    return { instagram: { ...(await instagram.estado()), conectando: conexao.conectando, ...(conexao.erro ? { erro: conexao.erro } : {}) } };
+  }
+
+  function conectarInstagram() {
+    if (conexao.conectando) throw fail(409, 'A janela de login do Instagram já está aberta.');
+    conexao = { conectando: true, erro: null };
+    instagram.conectar().then(
+      () => { conexao = { conectando: false, erro: null }; },
+      (erro) => { conexao = { conectando: false, erro: String(erro.message).slice(0, 200) }; },
+    );
+  }
+
   async function alterarLead(id, corpo) {
     const permitidos = ['status', 'motivo', 'notas', 'revisao', 'dados'];
     if (!objeto(corpo) || Object.keys(corpo).some((c) => !permitidos.includes(c)) ||
       corpo.status === undefined && corpo.notas === undefined && corpo.dados === undefined) throw fail(400, 'Envie status, observações ou dados do lead.');
     let lead;
     if (corpo.notas !== undefined || corpo.dados !== undefined) lead = await store.patchLead(id, { notas: corpo.notas, revisao: corpo.revisao, dados: corpo.dados });
-    if (corpo.status !== undefined) lead = await store.setStatus(id, corpo.status, { motivo: corpo.motivo });
+    if (corpo.status !== undefined) {
+      const atual = await store.getLead(id);
+      if (corpo.status === 'revisar' && !atual.slug) throw fail(400, 'Este lead ainda não tem página criada. Crie o biolink primeiro.');
+      if (corpo.status === 'enviar' && !atual.publicUrl) throw fail(400, 'Publique a página antes de enviar a prospecção.');
+      lead = await store.setStatus(id, corpo.status, { motivo: corpo.motivo });
+    }
     return lead;
   }
 
@@ -176,6 +325,37 @@ function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, os
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/integracoes') return enviar(200, await estadoDasIntegracoes());
+      if (method === 'POST' && pathname === '/api/integracoes/instagram/conectar') {
+        await lerCorpo(req, 64);
+        conectarInstagram();
+        return enviar(202, await estadoDasIntegracoes());
+      }
+
+      const rotaAnexo = pathname.match(/^\/api\/leads\/([^/]+)\/anexos(?:\/([^/]+))?$/);
+      if (rotaAnexo) {
+        const id = decodeURIComponent(rotaAnexo[1]);
+        if (method === 'GET' && !rotaAnexo[2]) { await exigirLead(id); return enviar(200, { anexos: await listarAnexos(id) }); }
+        if (method === 'PUT' && rotaAnexo[2]) {
+          await receberAnexo(req, id, decodeURIComponent(rotaAnexo[2]));
+          return enviar(200, { anexos: await listarAnexos(id) });
+        }
+      }
+
+      const rotaCriacao = pathname.match(/^\/api\/leads\/([^/]+)\/(criar|criacao|tentar|ajustar|descartar-pagina)$/);
+      if (rotaCriacao) {
+        const id = decodeURIComponent(rotaCriacao[1]), acao = rotaCriacao[2];
+        if (method === 'GET' && acao === 'criacao') return enviar(200, await situacaoDaCriacao(id));
+        if (method === 'POST' && acao !== 'criacao') {
+          const corpo = await lerCorpo(req, LIMITE_CORPO);
+          if (acao === 'criar') await criarBiolink(id, corpo);
+          else if (acao === 'ajustar') await ajustarBiolink(id, corpo);
+          else if (acao === 'tentar') await tentarDeNovo(id);
+          else await descartarPagina(id);
+          return enviar(acao === 'descartar-pagina' ? 200 : 202, await situacaoDaCriacao(id));
+        }
+      }
+
       const rotaAnalise = pathname.match(/^\/api\/leads\/([^/]+)\/analisar$/);
       if (rotaAnalise && method === 'POST') {
         const id = decodeURIComponent(rotaAnalise[1]);
@@ -201,6 +381,14 @@ function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, os
       enviar(status, { error: status === 500 ? 'Não foi possível concluir a operação. Tente novamente.' : erro.message });
     }
   });
+  // Ao iniciar: o que estava rodando vira "interrompida", a fila segue e as prévias saem de out/ na porta 3201.
+  server.iniciarCriacao = async () => {
+    await fila.retomar();
+    const previas = require('./lib/static.cjs').createStaticServer(path.join(raiz, 'out'));
+    await new Promise((ok, erro) => { previas.once('error', erro); previas.listen(PORTA_PREVIAS, '127.0.0.1', ok); });
+    server.on('close', () => previas.close());
+  };
+  server.definirPublicador = (funcao) => { publicador = funcao; };
   return server;
 }
 
@@ -210,5 +398,8 @@ if (require.main === module) {
   if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error('PORT inválida.');
   const server = createServer({ osm: require('./lib/osm.cjs').createOsm() });
   server.on('error', (erro) => { console.error('Não foi possível iniciar o CRM:', erro.message); process.exitCode = 1; });
-  server.listen(porta, '127.0.0.1', () => console.log(`CRM disponível em http://127.0.0.1:${porta}`));
+  server.listen(porta, '127.0.0.1', () => {
+    console.log(`CRM disponível em http://127.0.0.1:${porta}`);
+    server.iniciarCriacao().catch((erro) => console.error('Criação do biolink indisponível:', erro.message));
+  });
 }

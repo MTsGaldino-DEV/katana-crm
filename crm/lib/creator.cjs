@@ -95,7 +95,7 @@ const andamento = (evento) => {
 
 const lista = (valor) => (Array.isArray(valor) ? valor.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim().slice(0, 300)).slice(0, 30) : []);
 
-function createCreator({ raiz, store, instagram, executar = executarClaude, site = realSite }) {
+function createCreator({ raiz, store, instagram, executar = executarClaude, site = realSite, anexosDir }) {
   const pasta = (...partes) => path.join(raiz, ...partes);
 
   async function git(...args) { return (await site.rodar('git', args, { cwd: raiz, timeout: 60_000 })).stdout; }
@@ -118,6 +118,15 @@ function createCreator({ raiz, store, instagram, executar = executarClaude, site
   }
   const diferencas = (antes, depois) =>
     [...new Set([...antes.keys(), ...depois.keys()])].filter((c) => antes.get(c) !== depois.get(c));
+
+  // Anexos do dono (fotos e vídeos) vão para a pasta do material antes da leitura do Instagram.
+  async function copiarAnexos(leadId, slug) {
+    if (!anexosDir) return;
+    const origem = path.join(anexosDir, leadId);
+    const nomes = await fs.readdir(origem).catch(() => []);
+    await fs.mkdir(pasta('_work', slug), { recursive: true });
+    for (const nome of nomes.filter((n) => /\.(jpe?g|png|webp|mp4|mov)$/i.test(n))) await fs.copyFile(path.join(origem, nome), pasta('_work', slug, nome));
+  }
 
   async function copiarImagens(slug) {
     const origem = pasta('_work', slug), destino = pasta('public', slug);
@@ -173,6 +182,7 @@ function createCreator({ raiz, store, instagram, executar = executarClaude, site
     if (await existe(pasta('app', slug))) await site.arquivar(raiz, slug, 'anterior');
     try {
       progresso('Juntando o material');
+      await copiarAnexos(leadId, slug);
       const { avisos } = await juntar({ lead, respostas: dados, destino: pasta('_work', slug), instagram });
       await fs.rm(pasta('_work', slug, 'resultado.json'), { force: true });
       await copiarImagens(slug);
