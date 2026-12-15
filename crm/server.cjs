@@ -206,7 +206,7 @@ function createServer({
     const falhou = lead.status === 'criando' && item?.estado === 'falhou';
     if (lead.status !== 'revisar' && !falhou) throw fail(400, 'Este lead não tem página para descartar.');
     if (lead.slug) await site.arquivar(raiz, lead.slug, 'descartada');
-    await store.update(id, (registro) => { registro.slug = null; registro.naoAchado = []; registro.suposto = []; });
+    await store.update(id, (registro) => { registro.slug = null; registro.naoAchado = []; registro.suposto = []; registro.publicUrl = null; registro.previaCriada = null; });
     await store.setStatus(id, 'criar', { sistema: true });
   }
 
@@ -225,19 +225,28 @@ function createServer({
     return { handle, projeto, endereco };
   }
 
+  // As conferências devolvem a lista de problemas; qualquer um impede que algo vá ao ar.
+  async function exigirSemProblemas(slugs, conferir) {
+    const problemas = [];
+    for (const slug of slugs) problemas.push(...((await conferir(raiz, slug)) ?? []));
+    if (problemas.length) throw new Error(`Publicação barrada: ${problemas.slice(0, 5).join(' ')}`);
+  }
+
   // Executor da fila. Sem `idNovo` (republicar) só refaz o site com quem já está no ar.
   async function publicarSite(idNovo, _dados, progresso = () => {}) {
     const { handle, projeto, endereco } = await hospedagem();
     const { leads } = await store.listLeads();
     const novo = idNovo === REPUBLICAR ? null : leads.find((l) => l.id === idNovo);
     if (idNovo !== REPUBLICAR && !novo?.slug) throw new Error('A página deste lead não existe mais.');
-    const slugs = [...new Set([...leads.filter((l) => l.slug && l.publicUrl && !FORA_DO_AR.includes(l.status)), ...(novo ? [novo] : [])].map((l) => l.slug))];
+    // No ar: quem já foi publicado e segue em venda. Página em Criar, Criando ou Revisar não foi (re)conferida pelo dono.
+    const noAr = leads.filter((l) => l.slug && l.publicUrl && ![...FORA_DO_AR, 'criar', 'criando', 'revisar'].includes(l.status));
+    const slugs = [...new Set([...noAr, ...(novo ? [novo] : [])].map((l) => l.slug))];
     const hoje = dataSP(new Date().toISOString());
     if (novo) await ops.renovar(raiz, novo.slug, hoje);
-    for (const slug of slugs) await ops.conferirFonte(raiz, slug);
+    await exigirSemProblemas(slugs, ops.conferirFonte);
     progresso('Compilando o site');
     await ops.compilar(raiz, { NEXT_PUBLIC_SITE_URL: endereco, NEXT_PUBLIC_MEU_INSTAGRAM: handle });
-    for (const slug of slugs) await ops.conferirSaida(raiz, slug);
+    await exigirSemProblemas(slugs, ops.conferirSaida);
     progresso('Enviando para a Cloudflare');
     await fs.rm(path.join(raiz, SAIDA_DEPLOY), { recursive: true, force: true });
     await fs.cp(path.join(raiz, 'out'), path.join(raiz, SAIDA_DEPLOY), { recursive: true });
@@ -504,6 +513,7 @@ function createServer({
           await fs.rm(path.join(raiz, parte, slug), { recursive: true, force: true });
           await fs.cp(copia, path.join(raiz, parte, slug), { recursive: true });
         }
+        await Promise.all([`${slug}.html`, `${slug}.txt`, slug].map((n) => fs.rm(path.join(raiz, 'out', n), { recursive: true, force: true }))); // a prévia compilada era da versão interrompida
         await store.setStatus(leadId, 'revisar', { sistema: true });
       } catch (erro) { console.error('Não consegui limpar a tarefa interrompida:', erro.message); }
     }

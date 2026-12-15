@@ -54,18 +54,15 @@ function hostDaMidiaOk(url) {
   } catch { return false; }
 }
 
+// Faixas que não são da internet pública. O BlockList do Node confere IPv4 escrito como IPv6 (::ffff:7f00:1) contra as faixas IPv4.
+const PRIVADOS = new net.BlockList();
+for (const [base, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) PRIVADOS.addSubnet(base, bits, 'ipv4');
+// ::, ::1, ULA, link-local, multicast e as faixas que carregam um IPv4 por dentro (NAT64 e 6to4).
+for (const [base, bits] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96], ['2002::', 16]]) PRIVADOS.addSubnet(base, bits, 'ipv6');
 function ipPrivado(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b, c] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19));
-  }
-  if (net.isIPv6(ip)) {
-    const baixo = ip.toLowerCase();
-    const mapeado = baixo.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapeado) return ipPrivado(mapeado[1]);
-    return baixo === '::' || baixo === '::1' || /^f[cd]/.test(baixo) || /^fe[89ab]/.test(baixo) || baixo.startsWith('ff');
-  }
+  if (net.isIPv4(ip)) return PRIVADOS.check(ip, 'ipv4');
+  if (net.isIPv6(ip)) return PRIVADOS.check(ip, 'ipv6');
   return true;
 }
 

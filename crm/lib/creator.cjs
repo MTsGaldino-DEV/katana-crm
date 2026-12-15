@@ -109,8 +109,12 @@ function createCreator({ raiz, store, instagram, executar = executarClaude, site
       if (/^[RC]/.test(partes[i])) caminhos.push(partes[++i]);
     }
     const permitido = (c) => [`app/${slug}/`, `public/${slug}/`].some((p) => c.startsWith(p));
+    // O git ignora o que é do dono (configuração, .env) e o que o build executa (node_modules): entram na comparação também.
+    // crm/data/fila.json muda durante a criação, por isso só o config.json.
+    const raizes = await fs.readdir(raiz).catch(() => []);
+    const vigiados = ['crm/data/config.json', 'node_modules/.package-lock.json', ...raizes.filter((n) => n.startsWith('.env'))];
     const foto = new Map();
-    for (const caminho of caminhos.filter((c) => !permitido(c))) {
+    for (const caminho of [...caminhos.filter((c) => !permitido(c)), ...vigiados]) {
       const conteudo = await fs.readFile(pasta(caminho)).catch(() => null);
       foto.set(caminho, conteudo ? createHash('sha256').update(conteudo).digest('hex') : 'ausente');
     }
@@ -118,6 +122,9 @@ function createCreator({ raiz, store, instagram, executar = executarClaude, site
   }
   const diferencas = (antes, depois) =>
     [...new Set([...antes.keys(), ...depois.keys()])].filter((c) => antes.get(c) !== depois.get(c));
+
+  // Resultado compilado de uma prévia (out/<slug>.html, .txt e a pasta); é refeito no próximo build.
+  const tirarSaida = (slug) => Promise.all([`${slug}.html`, `${slug}.txt`, slug].map((n) => fs.rm(pasta('out', n), { recursive: true, force: true })));
 
   // Anexos do dono (fotos e vídeos) vão para a pasta do material antes da leitura do Instagram.
   async function copiarAnexos(leadId, slug) {
@@ -221,6 +228,7 @@ function createCreator({ raiz, store, instagram, executar = executarClaude, site
       });
       await store.setStatus(leadId, 'revisar', { sistema: true });
     } catch (erro) {
+      await tirarSaida(slug); // a versão reprovada não pode seguir aparecendo na revisão
       for (const parte of ['app', 'public']) {
         await fs.rm(pasta(parte, slug), { recursive: true, force: true });
         if (await existe(path.join(copia, parte))) await fs.cp(path.join(copia, parte), pasta(parte, slug), { recursive: true });
@@ -230,7 +238,7 @@ function createCreator({ raiz, store, instagram, executar = executarClaude, site
     }
   }
 
-  return { criar, ajustar };
+  return { criar, ajustar, tirarSaida };
 }
 
 module.exports = { createCreator, argumentos, executarClaude };

@@ -19,7 +19,8 @@ async function cenario(t, { escreve, compilarFalha } = {}) {
   const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-creator-'));
   t.after(() => fs.rm(raiz, { recursive: true, force: true }));
   await gravar(path.join(raiz, 'package.json'), '{"name":"previas"}\n');
-  await gravar(path.join(raiz, '.gitignore'), '_work/\nout/\n');
+  await gravar(path.join(raiz, '.gitignore'), '_work/\nout/\ncrm/data/\n.env*\n');
+  await gravar(path.join(raiz, 'crm/data/config.json'), '{"whatsapp":"1"}\n');
   await gravar(path.join(raiz, 'app/[slug]/page.tsx'), 'export default function P(){ return null; }\n');
   git(raiz, 'init', '-q');
   git(raiz, 'add', '-A');
@@ -103,6 +104,8 @@ test('arquivo alterado fora das pastas reprova e arquiva', async (t) => {
   for (const mexer of [
     (raiz) => fs.writeFile(path.join(raiz, 'package.json'), '{"name":"invadido"}\n'),
     (raiz) => gravar(path.join(raiz, 'lib/extra.ts'), 'export {}\n'),
+    (raiz) => fs.writeFile(path.join(raiz, 'crm/data/config.json'), '{"whatsapp":"outro"}\n'), // ignorado pelo git, mas é do dono
+    (raiz) => gravar(path.join(raiz, '.env.local'), 'X=1\n'),
   ]) {
     const c = await cenario(t, { escreve: async (raiz) => { await gravar(path.join(raiz, 'app/mk/page.tsx'), PAGINA_BOA); await mexer(raiz); } });
     await assert.rejects(c.creator.criar(c.lead.id, dados, () => {}), /fora das pastas/);
@@ -132,6 +135,7 @@ test('ajuste reprovado mantém a página anterior', async (t) => {
   await assert.rejects(c.creator.ajustar(c.lead.id, { texto: 'mude a cor' }, () => {}), /fetch/);
   assert.equal(await fs.readFile(path.join(c.raiz, 'app/mk/page.tsx'), 'utf8'), antes);
   assert.equal(c.lead.status, 'revisar', 'a página anterior segue para revisão');
+  assert.ok(!(await existe(path.join(c.raiz, 'out/mk.html'))), 'a saída compilada da versão reprovada sai do ar da revisão');
 
   c.ctx.escreve = (raiz) => gravar(path.join(raiz, 'app/mk/page.tsx'), PAGINA_BOA.replace('oi', 'novo'));
   c.lead.status = 'criando';

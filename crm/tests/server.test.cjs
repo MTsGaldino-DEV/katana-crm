@@ -274,7 +274,7 @@ test('integrações: estado do Instagram e conexão em segundo plano', async (t)
 
 // Publicação: criador falso que entrega a página pronta e `publicacao` que só anota o que o servidor pede.
 const CONFIG_HOSPEDAGEM = { instagram: '@meuarroba', projetoPages: 'previas-barbearia', enderecoPublicado: 'https://previas.pages.dev/' };
-async function abrirPublicacao(t, { falhaNoEnvio = false } = {}) {
+async function abrirPublicacao(t, { falhaNoEnvio = false, problemas = {} } = {}) {
   const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-pub-'));
   t.after(() => fs.rm(raiz, { recursive: true, force: true }));
   await fs.mkdir(path.join(raiz, 'out'));
@@ -290,7 +290,9 @@ async function abrirPublicacao(t, { falhaNoEnvio = false } = {}) {
   };
   const anota = (nome, { falha } = {}) => async (...args) => { chamadas.push([nome, ...args.slice(1)]); if (falha) throw new Error('Cloudflare recusou'); };
   const publicacao = {
-    renovar: anota('renovar'), conferirFonte: anota('conferirFonte'), conferirSaida: anota('conferirSaida'),
+    renovar: anota('renovar'),
+    conferirFonte: async (...a) => { await anota('conferirFonte')(...a); return problemas.conferirFonte ?? []; },
+    conferirSaida: async (...a) => { await anota('conferirSaida')(...a); return problemas.conferirSaida ?? []; },
     compilar: anota('compilar'), podar: anota('podar'), publicar: anota('publicar', { falha: falhaNoEnvio }),
   };
   const app = await abrir(t, { criador, publicacao, raiz });
@@ -472,4 +474,34 @@ test('ajuste interrompido volta a versão anterior e o lead segue em Revisar', a
   assert.equal(await fs.readFile(path.join(raiz, 'app/mk/page.tsx'), 'utf8'), 'versão boa');
   assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'revisar');
   assert.match((await json(`/api/leads/${id}/criacao`)).corpo.erro, /Interrompida/);
+});
+
+test('conferência que acha problema barra a publicação, antes e depois do build', async (t) => {
+  for (const etapa of ['conferirFonte', 'conferirSaida']) {
+    const { enviar, id, chamadas, esperar, json } = await abrirPublicacao(t, { problemas: { [etapa]: ['app/mk/page.tsx: proibido (wa.me).'] } });
+    await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+    await enviar('POST', `/api/leads/${id}/publicar`, {});
+    const situacao = await esperar();
+    assert.equal(situacao.estado, 'falhou', etapa);
+    assert.match(situacao.erro, /wa\.me/);
+    assert.ok(!chamadas.some(([nome]) => nome === 'publicar'), `${etapa}: nada vai ao ar`);
+    assert.equal(chamadas.some(([nome]) => nome === 'compilar'), etapa === 'conferirSaida');
+    const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+    assert.equal(lead.status, 'revisar');
+    assert.ok(!lead.publicUrl);
+  }
+});
+
+test('página em revisão não vai ao ar com a publicação de outro lead', async (t) => {
+  const { enviar, id, chamadas, loja, json } = await abrirPublicacao(t);
+  await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+  // já publicado antes, voltou para Revisar e pode ter ajuste sem conferir
+  await loja().update(id, (r) => { r.publicUrl = 'https://previas.pages.dev/mk'; r.previaCriada = '2026-12-01'; });
+  assert.equal((await enviar('POST', '/api/republicar', {})).status, 202);
+  for (let i = 0; i < 100 && !chamadas.some(([nome]) => nome === 'publicar'); i++) await new Promise((ok) => setTimeout(ok, 20));
+  assert.deepEqual(chamadas.find(([nome]) => nome === 'podar')[1], []);
+  // descartar a página limpa o endereço velho
+  assert.equal((await enviar('POST', `/api/leads/${id}/descartar-pagina`, {})).status, 200);
+  const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+  assert.ok(!lead.publicUrl && !lead.previaCriada);
 });

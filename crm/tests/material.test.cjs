@@ -52,8 +52,8 @@ test('só baixa mídia dos domínios do Instagram', () => {
 
 test('link local ou interno é recusado', async () => {
   for (const url of ['http://127.0.0.1/', 'http://localhost:3200/', 'http://192.168.0.1/', 'http://10.0.0.5/', 'http://169.254.169.254/latest',
-    'http://[::1]/', 'http://0.0.0.0/', 'file:///C:/Windows/win.ini', 'ftp://exemplo.com/', 'javascript:alert(1)', 'lixo']) {
-    assert.equal(await urlPublica(url), false, url);
+    'http://[::1]/', 'http://0.0.0.0/', 'http://[::ffff:7f00:1]/', 'http://[::ffff:c0a8:101]/', 'http://[::ffff:127.0.0.1]/', 'http://[64:ff9b::7f00:1]/', 'http://[fe80::1]/', 'file:///C:/Windows/win.ini', 'ftp://exemplo.com/', 'javascript:alert(1)', 'lixo']) {
+    assert.equal(await urlPublica(url, { buscar: async () => ({ status: 200, headers: { get: () => null } }) }), false, url); // se passasse pela regra, a busca falsa diria 200
   }
   const resolver = async (host) => [host === 'interno.test' ? { address: '10.1.2.3' } : { address: '93.184.216.34' }];
   const resposta = (status, location) => ({ status, headers: { get: () => location } });
