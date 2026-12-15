@@ -64,7 +64,7 @@ async function juntar({ lead, respostas, destino, instagram, capturar = capturar
 
   for (const video of (await fs.readdir(destino)).filter((nome) => VIDEO.test(nome))) {
     try { await folha(path.join(destino, video), path.join(destino, `folha-${path.parse(video).name}.jpg`)); }
-    catch (erro) { avisos.push(`Vídeo ${video}: sem folha de contato (${mensagem(erro)}).`); }
+    catch { avisos.push(`Vídeo ${video}: não foi possível gerar a folha de contato (ffmpeg).`); }
   }
   return { avisos };
 }
