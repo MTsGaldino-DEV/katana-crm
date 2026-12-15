@@ -42,7 +42,7 @@ async function abrir(t, { capturarMaps, semente = true, ...extras } = {}) {
     }
     throw new Error('A captura não terminou.');
   };
-  return { base, json, enviar, esperarJob };
+  return { base, json, enviar, esperarJob, server, dataDir };
 }
 
 test('aprova um lead e o Início reflete', async (t) => {
@@ -435,4 +435,41 @@ test('preço e fechamento seguem no mesmo status depois de Enviei', async (t) =>
   assert.equal((await lead()).status, 'aceitou');
   await loja().setStatus(id, 'revisar');
   assert.equal((await mensagem()).status, 400); // sem mensagem nesse status
+});
+
+test('CRM fechado no meio: a pasta pela metade sai do caminho e o ajuste volta atrás', async (t) => {
+  const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-int-'));
+  t.after(() => fs.rm(raiz, { recursive: true, force: true }));
+  const gravar = async (arquivo, texto) => { await fs.mkdir(path.dirname(arquivo), { recursive: true }); await fs.writeFile(arquivo, texto); };
+  const { json, enviar, server, dataDir } = await abrir(t, { raiz, criador: () => ({ criar: async () => {}, ajustar: async () => {} }) });
+  const id = await leadAprovado(json, enviar);
+  // criação interrompida: sobrou app/mkbarbearia82 sem página inteira
+  await gravar(path.join(raiz, 'app/mkbarbearia82/page.tsx'), 'meia');
+  await gravar(path.join(dataDir, 'fila.json'), JSON.stringify([{ tipo: 'criar', leadId: id, dados: { nome: 'MK Barbearia', instagram: '@mkbarbearia82' }, estado: 'rodando', progresso: 'x', erro: null }]));
+  await server.retomarFila();
+  assert.ok(!(await fs.access(path.join(raiz, 'app/mkbarbearia82')).then(() => true, () => false)));
+  const [guardada] = await fs.readdir(path.join(raiz, '_work/mkbarbearia82'));
+  assert.match(guardada, /^interrompida-/);
+  const { corpo } = await json(`/api/leads/${id}/criacao`);
+  assert.equal(corpo.estado, 'falhou');
+  assert.match(corpo.erro, /Interrompida/);
+});
+
+test('ajuste interrompido volta a versão anterior e o lead segue em Revisar', async (t) => {
+  const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-int-'));
+  t.after(() => fs.rm(raiz, { recursive: true, force: true }));
+  const gravar = async (arquivo, texto) => { await fs.mkdir(path.dirname(arquivo), { recursive: true }); await fs.writeFile(arquivo, texto); };
+  let loja;
+  const criador = ({ store }) => { loja = store; return { criar: async () => {}, ajustar: async () => {} }; };
+  const { json, enviar, server, dataDir } = await abrir(t, { raiz, criador });
+  const id = await leadAprovado(json, enviar);
+  await loja.update(id, (r) => { r.slug = 'mk'; });
+  await loja.setStatus(id, 'criando', { sistema: true });
+  await gravar(path.join(raiz, 'app/mk/page.tsx'), 'pela metade');
+  await gravar(path.join(raiz, '_work/mk/anterior/app/page.tsx'), 'versão boa');
+  await gravar(path.join(dataDir, 'fila.json'), JSON.stringify([{ tipo: 'ajustar', leadId: id, dados: { texto: 'x' }, estado: 'rodando', progresso: 'x', erro: null }]));
+  await server.retomarFila();
+  assert.equal(await fs.readFile(path.join(raiz, 'app/mk/page.tsx'), 'utf8'), 'versão boa');
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'revisar');
+  assert.match((await json(`/api/leads/${id}/criacao`)).corpo.erro, /Interrompida/);
 });

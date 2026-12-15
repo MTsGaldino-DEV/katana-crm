@@ -94,9 +94,11 @@ function createQueue(dataDir, executores) {
     // Ao iniciar o CRM: o que estava rodando foi interrompido; o que esperava na fila segue.
     async retomar() {
       await garantir();
-      for (const item of itens.filter((i) => i.estado === 'rodando')) Object.assign(item, { estado: 'falhou', erro: 'Interrompida: o CRM foi fechado.' });
+      const interrompidos = itens.filter((i) => i.estado === 'rodando');
+      for (const item of interrompidos) Object.assign(item, { estado: 'falhou', erro: 'Interrompida: o CRM foi fechado.' });
       await salvar();
       acordar();
+      return interrompidos.map(({ tipo, leadId, dados }) => ({ tipo, leadId, dados }));
     },
 
     // Para os testes e para o encerramento: resolve quando não há mais nada rodando.

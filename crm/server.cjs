@@ -490,8 +490,27 @@ function createServer({
     }
   });
   // Ao iniciar: o que estava rodando vira "interrompida", a fila segue e as prévias saem de out/ na porta 3201.
+  // CRM fechado no meio de uma tarefa: a pasta pela metade sai do caminho para não quebrar o próximo build.
+  // Criar: arquiva app/<slug>. Ajustar: volta a versão guardada antes do ajuste e o lead retorna a Revisar.
+  async function limparInterrompidas(interrompidas) {
+    for (const { tipo, leadId, dados } of interrompidas) {
+      try {
+        if (tipo === 'criar') await site.arquivar(raiz, site.slugDe(dados.instagram, dados.nome), 'interrompida');
+        if (tipo !== 'ajustar') continue;
+        const { slug } = await store.getLead(leadId);
+        for (const parte of ['app', 'public']) {
+          const copia = path.join(raiz, '_work', slug, 'anterior', parte);
+          if (!(await fs.access(copia).then(() => true, () => false))) continue;
+          await fs.rm(path.join(raiz, parte, slug), { recursive: true, force: true });
+          await fs.cp(copia, path.join(raiz, parte, slug), { recursive: true });
+        }
+        await store.setStatus(leadId, 'revisar', { sistema: true });
+      } catch (erro) { console.error('Não consegui limpar a tarefa interrompida:', erro.message); }
+    }
+  }
+  server.retomarFila = async () => limparInterrompidas(await fila.retomar());
   server.iniciarCriacao = async () => {
-    await fila.retomar();
+    await server.retomarFila();
     const previas = require('./lib/static.cjs').createStaticServer(path.join(raiz, 'out'));
     await new Promise((ok, erro) => { previas.once('error', erro); previas.listen(PORTA_PREVIAS, '127.0.0.1', ok); });
     server.on('close', () => previas.close());
