@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CRM de biolink</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Open+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<aside>
+  <div class="marca">PROSPEC<i></i></div>
+  <button data-t="inicio" aria-current="page">Início</button>
+  <button data-t="leads">Leads</button>
+</aside>
+
+<main>
+  <div id="aviso" class="aviso" role="alert" hidden></div>
+
+  <section id="inicio" class="on">
+    <div class="topo">
+      <div><h1>Início</h1><p id="data-hoje"></p></div>
+    </div>
+    <div class="numeros" id="numeros"></div>
+    <div class="duas">
+      <div class="hoje"><h2>Para fazer hoje</h2><ul id="hoje"></ul></div>
+      <div class="pilha"><h2>Onde estão os leads</h2><div id="pilha"></div></div>
+    </div>
+  </section>
+
+  <section id="leads">
+    <div class="topo">
+      <div><h1>Leads</h1><p>Arraste o cartão ou clique para abrir a ficha.</p></div>
+      <div class="row">
+        <div class="seg" id="fase">
+          <button data-f="" aria-pressed="true">Todos</button>
+          <button data-f="preparo" aria-pressed="false">Preparo</button>
+          <button data-f="venda" aria-pressed="false">Venda</button>
+          <button data-f="fim" aria-pressed="false">Encerrados</button>
+        </div>
+        <div class="seg" id="modo">
+          <button data-m="kanban" aria-pressed="true">Kanban</button>
+          <button data-m="lista" aria-pressed="false">Lista</button>
+        </div>
+      </div>
+    </div>
+    <div class="kanban" id="kanban"></div>
+    <div class="panel scroll" id="lista" hidden></div>
+  </section>
+</main>
+
+<dialog id="ficha" aria-labelledby="f-nome"></dialog>
+
+<dialog id="motivo" aria-labelledby="m-titulo">
+  <h2 id="m-titulo">Por que o lead foi perdido?</h2>
+  <select id="m-motivo" aria-label="Motivo da perda"></select>
+  <div class="row">
+    <button class="btn red" id="m-ok">Confirmar</button>
+    <button class="btn" id="m-cancelar">Cancelar</button>
+  </div>
+</dialog>
+
+<script src="/app.js"></script>
+<script src="/ficha.js"></script>
+<script src="/leads.js"></script>
+</body>
+</html>

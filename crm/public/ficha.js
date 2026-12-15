@@ -1,0 +1,168 @@
+// Ficha lateral do lead: dados, ações do status, observações, histórico e mudança de status.
+// acoesDaFicha: status => (lead, container) => void. A entrega 2 acrescenta as ações dos outros status.
+const acoesDaFicha = {};
+
+// Só links http e https viram <a>; qualquer outra coisa (javascript:, data:) é ignorada.
+function linkSeguro(texto, endereco) {
+  try {
+    if (!/^https?:$/.test(new URL(endereco).protocol)) return null;
+  } catch { return null; }
+  const a = el('a', '', texto);
+  a.href = endereco;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
+const temSite = (lead) => Boolean(linkSeguro('', lead.site ?? ''));
+const quando = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR'); };
+
+// Troca o status e redesenha a ficha; se o servidor recusar, a mensagem fica na ficha.
+async function aplicarStatus(lead, status, motivo) {
+  const ok = await mudarStatus(lead.id, status, motivo);
+  if (ok) await abrirFicha(lead.id);
+  return ok;
+}
+
+acoesDaFicha.avaliar = (lead, container) => {
+  const linha = el('div', 'row'), aprovar = el('button', 'btn red', 'Aprovar'), descartar = el('button', 'btn', 'Descartar');
+  aprovar.onclick = () => aplicarStatus(lead, 'criar');
+  descartar.onclick = () => aplicarStatus(lead, 'descartada');
+  linha.append(aprovar, descartar);
+  if (temSite(lead)) {
+    const analisar = el('button', 'btn', 'Analisar site');
+    analisar.onclick = async () => {
+      analisar.disabled = true;
+      analisar.textContent = 'Analisando…';
+      aviso('');
+      try { renderFicha((await api(`/api/leads/${lead.id}/analisar`, { method: 'POST', body: {} })).lead); }
+      catch (erro) { aviso(erro.message); analisar.disabled = false; analisar.textContent = 'Analisar site'; }
+    };
+    linha.append(analisar);
+  }
+  container.append(linha);
+};
+
+acoesDaFicha.descartada = (lead, container) => {
+  const voltar = el('button', 'btn red', 'Voltar para avaliar');
+  voltar.onclick = () => aplicarStatus(lead, 'avaliar');
+  const linha = el('div', 'row');
+  linha.append(voltar);
+  container.append(linha);
+};
+
+function blocoDados(lead) {
+  const bloco = el('div');
+  const contato = [lead.endereco, lead.telefone].filter(Boolean);
+  if (contato.length) { const p = el('p'); p.append(...contato.flatMap((t, i) => (i ? [document.createElement('br'), t] : [t]))); bloco.append(p); }
+  const links = [
+    linkSeguro('Ver no Google Maps', lead.linkMaps ?? ''), linkSeguro('Ver Instagram', lead.instagram ?? ''), linkSeguro('Ver site', lead.site ?? ''),
+    ...(lead.links ?? []).map((url) => { try { return linkSeguro(new URL(url).hostname, url); } catch { return null; } }),
+  ].filter(Boolean);
+  if (links.length) {
+    const p = el('p');
+    links.forEach((a, i) => p.append(...(i ? [' · ', a] : [a])));
+    bloco.append(p);
+  }
+  return bloco;
+}
+
+function blocoAnalise(analise) {
+  const bloco = el('div', 'analise');
+  bloco.append(el('h3', '', 'Análise do site'));
+  if (analise.resumo) bloco.append(el('p', '', analise.resumo));
+  if (analise.observacoes?.length) { const ul = el('ul'); ul.append(...analise.observacoes.map((o) => el('li', '', o))); bloco.append(ul); }
+  const zap = analise.whatsapp && linkSeguro('WhatsApp encontrado no site', analise.whatsapp);
+  if (zap) { const p = el('p'); p.append(zap); bloco.append(p); }
+  bloco.append(el('p', 'muted', `Analisado em ${quando(analise.analisadoEm)}.`));
+  return bloco;
+}
+
+function blocoNotas(lead) {
+  const bloco = el('div'), area = el('textarea'), rotulo = el('label', '', 'Observações'), salvar = el('button', 'btn', 'Salvar observações');
+  area.id = 'f-notas';
+  area.rows = 4;
+  area.value = lead.notas;
+  rotulo.htmlFor = 'f-notas';
+  salvar.onclick = async () => {
+    aviso('');
+    try {
+      const { lead: novo } = await api(`/api/leads/${lead.id}`, { method: 'PATCH', body: { notas: area.value, revisao: lead.revisao } });
+      renderFicha(novo);
+      aviso('Observações salvas.', true);
+    } catch (erro) { aviso(erro.message); } // 409: outra aba mexeu na ficha; o texto digitado continua na caixa
+  };
+  const linha = el('div', 'row');
+  linha.append(salvar);
+  bloco.append(rotulo, area, linha);
+  return bloco;
+}
+
+function blocoHistorico(lead) {
+  const bloco = el('div'), lista = el('ul', 'historico');
+  lista.append(...[...lead.historico].reverse().map((item) => {
+    const li = el('li', '', item.texto), data = el('time', '', quando(item.em));
+    li.prepend(data);
+    return li;
+  }));
+  bloco.append(el('label', '', 'Histórico'));
+  bloco.append(lead.historico.length ? lista : el('p', 'muted', 'Ainda sem registros.'));
+  return bloco;
+}
+
+function blocoStatus(lead) {
+  const bloco = el('div'), rotulo = el('label', '', 'Mudar status'), lista = el('select');
+  rotulo.htmlFor = 'f-status';
+  lista.id = 'f-status';
+  // Criando é marcado pelo sistema: só aparece se for o status atual.
+  lista.append(...estado.statuses.filter((s) => s.id !== 'criando' || lead.status === 'criando')
+    .map((s) => Object.assign(el('option', '', s.label), { value: s.id, selected: s.id === lead.status })));
+  lista.onchange = async () => {
+    let motivo;
+    if (lista.value === 'perdido') {
+      motivo = await pedirMotivo();
+      if (!motivo) { lista.value = lead.status; return; }
+    }
+    if (!await aplicarStatus(lead, lista.value, motivo)) lista.value = lead.status;
+  };
+  bloco.append(rotulo, lista);
+  return bloco;
+}
+
+function renderFicha(lead) {
+  const ficha = $('#ficha');
+  const indice = estado.statuses.findIndex((s) => s.id === lead.status);
+  const topo = el('div', 'row entre'), fechar = el('button', 'btn', 'Fechar'), nome = el('h2', '', lead.nome ?? 'Sem nome');
+  nome.id = 'f-nome';
+  fechar.onclick = () => ficha.close();
+  topo.append(nome, fechar);
+
+  const faixa = el('div', 'aviso');
+  faixa.id = 'f-aviso';
+  faixa.hidden = true;
+  faixa.setAttribute('role', 'alert');
+
+  const vida = el('div', 'vida'); // as dez etapas até Cliente; encerrados ficam sem barra
+  for (let i = 0; i < 10; i++) vida.append(el('i', i <= indice && indice < 10 ? 'ok' : ''));
+  const situacao = el('p');
+  situacao.append(el('span', 'pill', rotuloStatus(lead.status)));
+  if (lead.status === 'perdido' && lead.motivoPerda) situacao.append(' ', el('span', 'muted', `Motivo: ${MOTIVOS[lead.motivoPerda] ?? lead.motivoPerda}`));
+
+  const acoes = el('div');
+  acoesDaFicha[lead.status]?.(lead, acoes);
+
+  ficha.replaceChildren(topo, faixa, vida, situacao, blocoDados(lead), ...(lead.analise ? [blocoAnalise(lead.analise)] : []),
+    acoes, blocoStatus(lead), blocoNotas(lead), blocoHistorico(lead));
+}
+
+async function abrirFicha(id) {
+  let lead;
+  try { lead = (await api(`/api/leads/${id}`)).lead; }
+  catch (erro) { aviso(erro.message); return; }
+  renderFicha(lead);
+  if (!$('#ficha').open) $('#ficha').showModal();
+}
+
+// Clicar fora da ficha, na sombra, fecha.
+$('#ficha').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+Object.assign(window, { abrirFicha, acoesDaFicha, aplicarStatus });
