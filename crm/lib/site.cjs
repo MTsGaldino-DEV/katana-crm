@@ -21,7 +21,10 @@ function handleDoInstagram(texto) {
   if (typeof texto !== 'string' || !texto.trim()) return '';
   const bruto = texto.trim();
   if (/^https?:\/\//i.test(bruto)) {
-    try { return new URL(bruto).pathname.split('/').filter(Boolean)[0] ?? ''; } catch { return ''; }
+    try {
+      const url = new URL(bruto);
+      return /^(www\.)?instagram\.com$/i.test(url.hostname) ? url.pathname.split('/').filter(Boolean)[0] ?? '' : '';
+    } catch { return ''; }
   }
   return bruto.replace(/^@/, '').split(/[/?#]/)[0];
 }

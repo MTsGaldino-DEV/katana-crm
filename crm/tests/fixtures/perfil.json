@@ -1,0 +1,28 @@
+{
+  "user": {
+    "username": "barbearia.exemplo",
+    "full_name": "Barbearia Exemplo",
+    "biography": "Fé, foco e atitude! Agende pelo link.",
+    "category": "Barbearia",
+    "external_url": "https://exemplo.test/agenda",
+    "is_private": false,
+    "profile_pic_url": "https://scontent.cdninstagram.com/v/perfil-baixa.jpg",
+    "hd_profile_pic_url_info": { "url": "https://scontent.cdninstagram.com/v/perfil-hd.jpg" }
+  },
+  "itens": [
+    {
+      "pk": "1",
+      "caption": { "text": "Degradê na régua" },
+      "image_versions2": { "candidates": [{ "url": "https://scontent.cdninstagram.com/v/a.jpg" }] }
+    },
+    {
+      "pk": "2",
+      "caption": null,
+      "carousel_media": [
+        { "image_versions2": { "candidates": [{ "url": "https://scontent.cdninstagram.com/v/b1.jpg" }] } },
+        { "image_versions2": { "candidates": [{ "url": "https://scontent.cdninstagram.com/v/b2.jpg" }] },
+          "video_versions": [{ "url": "https://video.fbcdn.net/v/b2.mp4" }] }
+      ]
+    }
+  ]
+}
