@@ -1,0 +1,183 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { createStore } = require('../lib/store.cjs');
+
+const precos = async () => ({ entradaCents: 19700, mensalidadeCents: 2990 });
+
+async function novaLoja(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-store-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  return { dir, capturas: path.join(dir, 'capturas'), store: createStore(dir, { precos }) };
+}
+
+// Formato do arquivo que o script de captura do Maps grava: sem `fonte` e sem data no topo.
+async function gravarMaps(capturas, nome, leads) {
+  await fs.mkdir(capturas, { recursive: true });
+  await fs.writeFile(path.join(capturas, `${nome}.json`), JSON.stringify({ consulta: 'barbearias em gv', leads }));
+}
+const doMaps = (nome, lugar, extra = {}) => ({
+  nome, telefone: '(33) 98839-8451', endereco: 'Rua A, 1', site: null,
+  google_maps_url: `https://www.google.com/maps/place/${lugar}/data=!4m7!3m6!1s0x${lugar}:0x1!8m2`,
+  origem: 'Google Maps', capturado_em: '2026-12-01T10:00:00.000Z', ...extra,
+});
+const doOsm = (extra = {}) => ({
+  fonte: 'osm', consulta: 'Barbearias em Governador Valadares',
+  leads: [{ nome: 'Barbearia do Zé', telefone: '+55 33 98839-8451', osm_url: 'https://www.openstreetmap.org/node/1', origem: 'OpenStreetMap', capturado_em: '2026-12-02T10:00:00+00:00', ...extra }],
+});
+
+test('mesma barbearia no Maps e no OSM com o mesmo telefone vira um lead e mantém o status', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-2026-12-01', [doMaps('Barbearia do Zé', 'aa')]);
+  const [lead] = (await store.listLeads()).leads;
+  await store.setStatus(lead.id, 'criar');
+
+  const id = await store.saveCapture(doOsm());
+  assert.match(id, /^osm-\d{4}-\d{2}-\d{2}T[\d-]+Z$/);
+
+  const { leads } = await store.listLeads();
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].id, lead.id);
+  assert.equal(leads[0].status, 'criar');
+  assert.equal(leads[0].origem, 'Google Maps');
+  const { captures } = await store.listCaptures();
+  assert.deepEqual(
+    captures.map(({ id, fonte, novos, repetidos }) => ({ id, fonte, novos, repetidos })),
+    [{ id, fonte: 'osm', novos: 0, repetidos: 1 }, { id: 'google-maps-2026-12-01', fonte: 'maps', novos: 1, repetidos: 0 }],
+  );
+  assert.equal(captures[1].capturadoEm, '2026-12-01T10:00:00.000Z');
+});
+
+test('duas unidades do Maps com o mesmo telefone continuam separadas', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-1', [doMaps('Unidade centro', 'aa'), doMaps('Unidade bairro', 'bb')]);
+  assert.equal((await store.listLeads()).leads.length, 2);
+  // O OSM com o mesmo telefone se junta à primeira, sem criar uma terceira.
+  await store.saveCapture(doOsm());
+  assert.equal((await store.listLeads()).leads.length, 2);
+});
+
+test('captura repetida conta como repetido', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  const leads = [doMaps('Um', 'aa'), doMaps('Dois', 'bb', { telefone: null })];
+  await gravarMaps(capturas, 'google-maps-1', leads);
+  await gravarMaps(capturas, 'google-maps-2', leads.map((lead) => ({ ...lead, capturado_em: '2026-12-03T10:00:00.000Z' })));
+  const { captures } = await store.listCaptures();
+  assert.equal(captures[0].id, 'google-maps-2');
+  assert.deepEqual([captures[0].novos, captures[0].repetidos], [0, 2]);
+});
+
+test('perdido sem motivo é recusado; criando só pelo sistema', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id, status }] = (await store.listLeads()).leads;
+  assert.equal(status, 'avaliar');
+  await assert.rejects(store.setStatus(id, 'perdido'), { status: 400 });
+  await assert.rejects(store.setStatus(id, 'perdido', { motivo: 'qualquer' }), { status: 400 });
+  await assert.rejects(store.setStatus(id, 'criando'), { status: 400 });
+  await assert.rejects(store.setStatus(id, 'inexistente'), { status: 400 });
+  await assert.rejects(store.setStatus('f'.repeat(64), 'criar'), { status: 404 });
+  await assert.rejects(store.getLead('f'.repeat(64)), { status: 404 });
+
+  assert.equal((await store.setStatus(id, 'criando', { sistema: true })).status, 'criando');
+  const perdido = await store.setStatus(id, 'perdido', { motivo: 'mensalidade' });
+  assert.equal(perdido.motivoPerda, 'mensalidade');
+  assert.equal(perdido.historico.at(-1).texto, 'Status alterado de Criando para Perdido.');
+  assert.equal((await store.setStatus(id, 'avaliar')).motivoPerda, null);
+  assert.ok((await store.setStatus(id, 'apresentado')).apresentadoEm);
+});
+
+test('cliente guarda o preço vigente', async (t) => {
+  const { dir, capturas } = await novaLoja(t);
+  let atual = { entradaCents: 19700, mensalidadeCents: 2990 };
+  const store = createStore(dir, { precos: async () => atual });
+  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id }] = (await store.listLeads()).leads;
+  await store.setStatus(id, 'cliente');
+  atual = { entradaCents: 29700, mensalidadeCents: 3990 };
+  await store.setStatus(id, 'cliente');
+  const lead = await store.getLead(id);
+  assert.equal(lead.entradaCents, 19700);
+  assert.equal(lead.mensalidadeCents, 2990);
+});
+
+test('arquivo de status corrompido é preservado', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id }] = (await store.listLeads()).leads;
+  const arquivo = path.join(capturas, '.crm', 'stages.json');
+  await fs.mkdir(path.dirname(arquivo), { recursive: true });
+  for (const conteudo of ['{ "quebrado', '[]', `{"${id}":{"status":"nada"}}`]) {
+    await fs.writeFile(arquivo, conteudo);
+    await assert.rejects(store.listLeads(), { status: 422, message: /inválido e foi preservado/ });
+    await assert.rejects(store.setStatus(id, 'criar'), { status: 422 });
+    assert.equal(await fs.readFile(arquivo, 'utf8'), conteudo);
+    assert.deepEqual(await fs.readdir(path.dirname(arquivo)), ['stages.json']);
+  }
+});
+
+test('observação com revisão antiga é recusada', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id, revisao }] = (await store.listLeads()).leads;
+
+  // Duas abas com a mesma revisão salvando ao mesmo tempo.
+  const [primeira, segunda] = await Promise.allSettled([
+    store.patchLead(id, { notas: 'da primeira aba', revisao }),
+    store.patchLead(id, { notas: 'da segunda aba', revisao, dados: { nome: 'Não pode entrar' } }),
+  ]);
+  assert.equal(primeira.status, 'fulfilled');
+  assert.equal(segunda.reason.status, 409);
+  const lead = await store.getLead(id);
+  assert.equal(lead.notas, 'da primeira aba');
+  assert.equal(lead.nome, 'Um');
+
+  // Mudar o status não invalida a observação que está sendo digitada.
+  await store.setStatus(id, 'criar');
+  assert.equal((await store.patchLead(id, { notas: 'de novo', revisao: lead.revisao })).notas, 'de novo');
+  await assert.rejects(store.patchLead(id, { notas: 'x' }), { status: 409 });
+  await assert.rejects(store.patchLead(id, { notas: 1, revisao: null }), { status: 400 });
+  await assert.rejects(store.patchLead(id, { dados: { status: 'cliente' } }), { status: 400 });
+  await assert.rejects(store.patchLead(id, {}), { status: 400 });
+});
+
+test('dados corrigidos e campos gravados por update aparecem no lead', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-1', [
+    doMaps('Um', 'aa', { site: 'https://www.instagram.com/um' }),
+    doMaps('Dois', 'bb', { site: 'https://instagram.com.exemplo.net/dois' }),
+  ]);
+  await fs.writeFile(path.join(capturas, 'ruim.json'), '{');
+  const { leads, warnings } = await store.listLeads();
+  assert.equal(leads[0].instagram, 'https://www.instagram.com/um');
+  assert.equal(leads[0].linkMaps, doMaps('Um', 'aa').google_maps_url);
+  assert.deepEqual(leads[0].links, []);
+  assert.equal(leads[1].instagram, null);
+  assert.deepEqual(warnings, ['Não foi possível ler ruim.json. O arquivo foi preservado.']);
+
+  const { id } = leads[0];
+  await store.patchLead(id, { dados: { telefone: '(33) 3271-0000', links: ['https://exemplo.com'] } });
+  const lead = await store.update(id, (registro) => { registro.publicUrl = 'https://exemplo.com/um'; });
+  assert.equal(lead.publicUrl, 'https://exemplo.com/um');
+  assert.equal(lead.telefone, '(33) 3271-0000');
+  assert.deepEqual(lead.links, ['https://exemplo.com']);
+  // Um update que estragaria o arquivo é recusado antes de gravar.
+  await assert.rejects(store.update(id, (registro) => { registro.status = 'nada'; }));
+  assert.equal((await store.getLead(id)).status, 'avaliar');
+  await assert.rejects(store.saveCapture({ fonte: '../fora', leads: [] }), { status: 400 });
+});
+
+test('status continua se uma captura mais antiga aparecer depois', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id }] = (await store.listLeads()).leads;
+  await store.setStatus(id, 'abordado');
+  // Arquivo restaurado ou copiado à mão, com data anterior: passa a ser o primeiro capturado.
+  await store.saveCapture(doOsm({ capturado_em: '2026-11-01T10:00:00.000Z' }));
+  const { leads } = await store.listLeads();
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].id, id);
+  assert.equal(leads[0].status, 'abordado');
+});
