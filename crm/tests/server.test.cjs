@@ -271,3 +271,91 @@ test('integrações: estado do Instagram e conexão em segundo plano', async (t)
   assert.equal((await json('/api/integracoes')).corpo.instagram.conectando, false);
   assert.equal(abriu, 1);
 });
+
+// Publicação: criador falso que entrega a página pronta e `publicacao` que só anota o que o servidor pede.
+const CONFIG_HOSPEDAGEM = { instagram: '@meuarroba', projetoPages: 'previas-barbearia', enderecoPublicado: 'https://previas.pages.dev/' };
+async function abrirPublicacao(t, { falhaNoEnvio = false } = {}) {
+  const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-pub-'));
+  t.after(() => fs.rm(raiz, { recursive: true, force: true }));
+  await fs.mkdir(path.join(raiz, 'out'));
+  await fs.writeFile(path.join(raiz, 'out', 'mk.html'), '<p>prévia</p>');
+  const chamadas = [];
+  let loja;
+  const criador = ({ store }) => {
+    loja = store;
+    return {
+      async criar(id) { await store.update(id, (r) => { r.slug = 'mk'; }); await store.setStatus(id, 'revisar', { sistema: true }); },
+      async ajustar() {},
+    };
+  };
+  const anota = (nome, { falha } = {}) => async (...args) => { chamadas.push([nome, ...args.slice(1)]); if (falha) throw new Error('Cloudflare recusou'); };
+  const publicacao = {
+    renovar: anota('renovar'), conferirFonte: anota('conferirFonte'), conferirSaida: anota('conferirSaida'),
+    compilar: anota('compilar'), podar: anota('podar'), publicar: anota('publicar', { falha: falhaNoEnvio }),
+  };
+  const app = await abrir(t, { criador, publicacao, raiz });
+  const id = await leadAprovado(app.json, app.enviar);
+  const esperar = async () => {
+    for (let i = 0; i < 100; i++) {
+      const { corpo } = await app.json(`/api/leads/${id}/criacao`);
+      if (!['fila', 'rodando'].includes(corpo.estado)) return corpo;
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+    throw new Error('A fila não terminou.');
+  };
+  await app.enviar('POST', `/api/leads/${id}/criar`, respostas);
+  await esperar();
+  return { ...app, id, chamadas, esperar, loja: () => loja };
+}
+
+test('publicação grava o endereço e passa para Enviar prospecção', async (t) => {
+  const { json, enviar, id, chamadas, esperar } = await abrirPublicacao(t);
+  await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+  assert.equal((await enviar('POST', `/api/leads/${id}/publicar`, {})).status, 202);
+  assert.equal((await esperar()).estado, 'pronto');
+
+  const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+  assert.equal(lead.status, 'enviar');
+  assert.equal(lead.publicUrl, 'https://previas.pages.dev/mk');
+  assert.match(lead.previaCriada, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(chamadas.map(([nome]) => nome), ['renovar', 'conferirFonte', 'compilar', 'conferirSaida', 'podar', 'publicar']);
+  assert.deepEqual(chamadas.find(([nome]) => nome === 'compilar')[1], { NEXT_PUBLIC_SITE_URL: 'https://previas.pages.dev', NEXT_PUBLIC_MEU_INSTAGRAM: 'meuarroba' });
+  assert.deepEqual(chamadas.find(([nome]) => nome === 'podar')[1], ['mk']);
+  assert.equal(chamadas.find(([nome]) => nome === 'publicar')[1], 'previas-barbearia');
+});
+
+test('falha no envio deixa o lead em Revisar sem endereço', async (t) => {
+  const { json, enviar, id, esperar } = await abrirPublicacao(t, { falhaNoEnvio: true });
+  await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+  await enviar('POST', `/api/leads/${id}/publicar`, {});
+  const situacao = await esperar();
+  assert.equal(situacao.estado, 'falhou');
+  assert.match(situacao.erro, /Cloudflare recusou/);
+  const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+  assert.equal(lead.status, 'revisar');
+  assert.ok(!lead.publicUrl);
+});
+
+test('sem arroba do dono, projeto ou endereço não publica', async (t) => {
+  const { json, enviar, id, chamadas } = await abrirPublicacao(t);
+  for (const falta of ['instagram', 'projetoPages', 'enderecoPublicado']) {
+    await enviar('PUT', '/api/config', { ...CONFIG_HOSPEDAGEM, [falta]: '' });
+    const r = await enviar('POST', `/api/leads/${id}/publicar`, {});
+    assert.equal(r.status, 400, falta);
+    assert.equal((await enviar('POST', '/api/republicar', {})).status, 400, falta);
+  }
+  assert.deepEqual(chamadas, []);
+  assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'revisar');
+});
+
+test('republicar tira do ar quem saiu da lista e não renova ninguém', async (t) => {
+  const { json, enviar, id, chamadas, loja } = await abrirPublicacao(t);
+  await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+  await loja().update(id, (r) => { r.publicUrl = 'https://previas.pages.dev/mk'; });
+  await loja().setStatus(id, 'cancelado');
+  assert.equal((await enviar('POST', '/api/republicar', {})).status, 202);
+  for (let i = 0; i < 100 && !chamadas.some(([nome]) => nome === 'publicar'); i++) await new Promise((ok) => setTimeout(ok, 20));
+  assert.deepEqual(chamadas.map(([nome]) => nome), ['compilar', 'podar', 'publicar']);
+  assert.deepEqual(chamadas.find(([nome]) => nome === 'podar')[1], []);
+  assert.equal((await json('/api/republicar')).corpo.estado, 'pronto');
+});

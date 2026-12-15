@@ -112,3 +112,17 @@ test('arquivar tira a prévia do caminho da compilação', async (t) => {
   assert.ok(await existe(path.join(raiz, '_work/mk', pasta, 'public/perfil.jpg')));
   await site.arquivar(raiz, 'mk', 'falhou'); // nada a mover: não quebra
 });
+
+test('podar e publicar trabalham numa pasta de saída à parte', async (t) => {
+  const raiz = await raizFalsa(t);
+  await gravar(path.join(raiz, 'app/a/page.tsx'));
+  for (const slug of ['a', 'b']) {
+    await gravar(path.join(raiz, 'copia', slug, 'card.png'));
+    await gravar(path.join(raiz, 'copia', `${slug}.html`));
+    await gravar(path.join(raiz, 'out', `${slug}.html`));
+  }
+  await site.podar(raiz, ['a'], 'copia');
+  assert.ok(!(await existe(path.join(raiz, 'copia/b.html'))));
+  assert.ok(await existe(path.join(raiz, 'copia/a.html')));
+  assert.ok(await existe(path.join(raiz, 'out/b.html'))); // a saída original fica como estava
+});

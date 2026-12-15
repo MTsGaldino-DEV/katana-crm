@@ -8,6 +8,17 @@ Dê dois cliques em `crm\iniciar.cmd` e abra http://127.0.0.1:3200. A janela pre
 
 Em `crm\data\`: capturas, status dos leads e `config.json` (preços, contas e mensagens). A pasta não vai para o git; faça backup dela.
 
+## Publicar as prévias (Cloudflare Pages)
+
+Uma vez só, com a conta da Cloudflare (confira antes os termos do plano gratuito para uso comercial):
+
+```powershell
+npx wrangler@4 login
+npx wrangler@4 pages project create NOME-DO-PROJETO --production-branch main
+```
+
+Depois, em **Configurações**, preencha seu @ do Instagram, o nome do projeto e o endereço publicado (`https://NOME-DO-PROJETO.pages.dev`). O botão **Publicar** da revisão compila o site, envia só as prévias em andamento e passa o lead para Enviar prospecção. `POST /api/republicar` refaz o site sem acrescentar ninguém, para tirar do ar quem saiu da lista. O login da Cloudflare fica com o `wrangler`; o CRM nunca vê a senha.
+
 ## Fonte do título
 
 Coloque a `Mokoto.ttf` em `docs\design\fonts\Mokoto.ttf`. Sem ela, o título usa a Michroma.

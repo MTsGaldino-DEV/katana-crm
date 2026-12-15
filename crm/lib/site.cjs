@@ -130,22 +130,23 @@ async function arquivar(raiz, slug, motivo) {
 }
 
 // Prévia = pasta em app/ (menos as de rota dinâmica) ou out/<x>/ com card.png.
-async function previasExistentes(raiz) {
+async function previasExistentes(raiz, saida = 'out') {
   const nomes = new Set();
   for (const item of await fs.readdir(path.join(raiz, 'app'), { withFileTypes: true }).catch(() => [])) {
     if (item.isDirectory() && slugOk(item.name)) nomes.add(item.name);
   }
-  for (const item of await fs.readdir(path.join(raiz, 'out'), { withFileTypes: true }).catch(() => [])) {
-    if (item.isDirectory() && slugOk(item.name) && await existe(path.join(raiz, 'out', item.name, 'card.png'))) nomes.add(item.name);
+  for (const item of await fs.readdir(path.join(raiz, saida), { withFileTypes: true }).catch(() => [])) {
+    if (item.isDirectory() && slugOk(item.name) && await existe(path.join(raiz, saida, item.name, 'card.png'))) nomes.add(item.name);
   }
   return nomes;
 }
 
-async function podar(raiz, slugsPermitidos) {
+// `saida` é a pasta podada: `out` ou a cópia que vai ao ar (assim `out` guarda as prévias ainda não publicadas).
+async function podar(raiz, slugsPermitidos, saida = 'out') {
   const permitidos = new Set(slugsPermitidos);
-  for (const slug of await previasExistentes(raiz)) {
+  for (const slug of await previasExistentes(raiz, saida)) {
     if (permitidos.has(slug)) continue;
-    const out = path.join(raiz, 'out');
+    const out = path.join(raiz, saida);
     await Promise.all([`${slug}.html`, `${slug}.txt`, slug].map((nome) => fs.rm(path.join(out, nome), { recursive: true, force: true })));
   }
 }
@@ -166,10 +167,10 @@ function compilar(raiz, env = {}) {
   return rodar(process.execPath, [next, 'build'], { cwd: raiz, env });
 }
 
-function publicar(raiz, projeto) {
+function publicar(raiz, projeto, saida = 'out') {
   if (typeof projeto !== 'string' || !/^[a-z0-9][a-z0-9-]{0,57}$/.test(projeto)) throw fail(400, 'Nome do projeto da Cloudflare inválido.');
   // shell só no Windows (npx é .cmd); os argumentos são fixos e o projeto passou pela regra acima.
-  return rodar('npx', ['wrangler@4', 'pages', 'deploy', 'out', '--project-name', projeto, '--branch', 'main'],
+  return rodar('npx', ['wrangler@4', 'pages', 'deploy', saida, '--project-name', projeto, '--branch', 'main'],
     { cwd: raiz, shell: process.platform === 'win32', timeout: 900_000 });
 }
 

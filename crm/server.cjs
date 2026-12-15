@@ -42,7 +42,7 @@ const objeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const textoCurto = (v) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 100 && !/[\u0000-\u001f]/.test(v);
 
 function createServer({
-  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO,
+  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO, publicacao,
 } = {}) {
   const config = createConfig(dataDir);
   const store = createStore(dataDir, {
@@ -58,9 +58,8 @@ function createServer({
   instagram ??= createInstagram({ dir: path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'prospec-crm', 'instagram') });
   const dirAnexos = path.join(dataDir, 'anexos');
   criador = typeof criador === 'function' ? criador({ store, raiz }) : criador ?? createCreator({ raiz, store, instagram, anexosDir: dirAnexos });
-  let publicador = async () => { throw new Error('A publicação ainda não está disponível.'); };
   const fila = createQueue(dataDir, {
-    criar: (...a) => criador.criar(...a), ajustar: (...a) => criador.ajustar(...a), publicar: (...a) => publicador(...a),
+    criar: (...a) => criador.criar(...a), ajustar: (...a) => criador.ajustar(...a), publicar: (...a) => publicarSite(...a),
   });
   let conexao = { conectando: false, erro: null };
 
@@ -211,6 +210,56 @@ function createServer({
     await store.setStatus(id, 'criar', { sistema: true });
   }
 
+  // Publicação: só as páginas de leads em andamento vão ao ar. `publicacao` troca partes do site.cjs nos testes.
+  const ops = { ...site, ...publicacao };
+  const FORA_DO_AR = ['cancelado', 'descartada', 'perdido'];
+  const SAIDA_DEPLOY = path.join('_work', '_deploy'); // cópia podada de out/: out/ guarda também as prévias ainda em revisão
+  const REPUBLICAR = 'site'; // item da fila que não pertence a lead nenhum
+
+  async function hospedagem() {
+    const c = await config.read();
+    const handle = handleDe(c.instagram), projeto = c.projetoPages.trim(), endereco = c.enderecoPublicado.trim().replace(/\/+$/, '');
+    if (!handle) throw fail(400, 'Informe o seu @ do Instagram em Configurações antes de publicar.');
+    if (!projeto) throw fail(400, 'Informe o nome do projeto da Cloudflare em Configurações antes de publicar.');
+    if (!enderecoWeb(endereco)) throw fail(400, 'Informe o endereço publicado (https://…) em Configurações antes de publicar.');
+    return { handle, projeto, endereco };
+  }
+
+  // Executor da fila. Sem `idNovo` (republicar) só refaz o site com quem já está no ar.
+  async function publicarSite(idNovo, _dados, progresso = () => {}) {
+    const { handle, projeto, endereco } = await hospedagem();
+    const { leads } = await store.listLeads();
+    const novo = idNovo === REPUBLICAR ? null : leads.find((l) => l.id === idNovo);
+    if (idNovo !== REPUBLICAR && !novo?.slug) throw new Error('A página deste lead não existe mais.');
+    const slugs = [...new Set([...leads.filter((l) => l.slug && l.publicUrl && !FORA_DO_AR.includes(l.status)), ...(novo ? [novo] : [])].map((l) => l.slug))];
+    const hoje = dataSP(new Date().toISOString());
+    if (novo) await ops.renovar(raiz, novo.slug, hoje);
+    for (const slug of slugs) await ops.conferirFonte(raiz, slug);
+    progresso('Compilando o site');
+    await ops.compilar(raiz, { NEXT_PUBLIC_SITE_URL: endereco, NEXT_PUBLIC_MEU_INSTAGRAM: handle });
+    for (const slug of slugs) await ops.conferirSaida(raiz, slug);
+    progresso('Enviando para a Cloudflare');
+    await fs.rm(path.join(raiz, SAIDA_DEPLOY), { recursive: true, force: true });
+    await fs.cp(path.join(raiz, 'out'), path.join(raiz, SAIDA_DEPLOY), { recursive: true });
+    await ops.podar(raiz, slugs, SAIDA_DEPLOY);
+    await ops.publicar(raiz, projeto, SAIDA_DEPLOY);
+    if (!novo) return;
+    await store.update(novo.id, (registro) => { registro.publicUrl = `${endereco}/${novo.slug}`; registro.previaCriada = hoje; });
+    if (novo.status === 'revisar') await store.setStatus(novo.id, 'enviar', { sistema: true });
+  }
+
+  async function publicarLead(id) {
+    const lead = await exigirLead(id);
+    if (!lead.slug || FORA_DO_AR.includes(lead.status) || ['avaliar', 'criar', 'criando'].includes(lead.status)) throw fail(400, 'Só dá para publicar uma página pronta.');
+    await hospedagem();
+    await fila.enfileirar('publicar', id);
+  }
+
+  async function republicar() {
+    await hospedagem();
+    await fila.enfileirar('publicar', REPUBLICAR);
+  }
+
   async function estadoDasIntegracoes() {
     return { instagram: { ...(await instagram.estado()), conectando: conexao.conectando, ...(conexao.erro ? { erro: conexao.erro } : {}) } };
   }
@@ -342,7 +391,7 @@ function createServer({
         }
       }
 
-      const rotaCriacao = pathname.match(/^\/api\/leads\/([^/]+)\/(criar|criacao|tentar|ajustar|descartar-pagina)$/);
+      const rotaCriacao = pathname.match(/^\/api\/leads\/([^/]+)\/(criar|criacao|tentar|ajustar|descartar-pagina|publicar)$/);
       if (rotaCriacao) {
         const id = decodeURIComponent(rotaCriacao[1]), acao = rotaCriacao[2];
         if (method === 'GET' && acao === 'criacao') return enviar(200, await situacaoDaCriacao(id));
@@ -351,9 +400,15 @@ function createServer({
           if (acao === 'criar') await criarBiolink(id, corpo);
           else if (acao === 'ajustar') await ajustarBiolink(id, corpo);
           else if (acao === 'tentar') await tentarDeNovo(id);
+          else if (acao === 'publicar') await publicarLead(id);
           else await descartarPagina(id);
           return enviar(acao === 'descartar-pagina' ? 200 : 202, await situacaoDaCriacao(id));
         }
+      }
+
+      if (pathname === '/api/republicar') {
+        if (method === 'GET') return enviar(200, fila.situacao(REPUBLICAR) ?? { estado: null });
+        if (method === 'POST') { await lerCorpo(req, 64); await republicar(); return enviar(202, fila.situacao(REPUBLICAR)); }
       }
 
       const rotaAnalise = pathname.match(/^\/api\/leads\/([^/]+)\/analisar$/);
@@ -388,7 +443,6 @@ function createServer({
     await new Promise((ok, erro) => { previas.once('error', erro); previas.listen(PORTA_PREVIAS, '127.0.0.1', ok); });
     server.on('close', () => previas.close());
   };
-  server.definirPublicador = (funcao) => { publicador = funcao; };
   return server;
 }
 
