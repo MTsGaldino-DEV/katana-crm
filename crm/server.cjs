@@ -9,7 +9,7 @@ const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const { createStore } = require('./lib/store.cjs');
 const { createConfig } = require('./lib/config.cjs');
-const { tarefasDeHoje, dataSP } = require('./lib/hoje.cjs');
+const { tarefasDeHoje, dataSP, preencher, reais, linkWhatsapp, linkMensagem, followupDevido } = require('./lib/hoje.cjs');
 const { STATUSES, MOTIVOS } = require('./lib/status.cjs');
 const { createQueue } = require('./lib/queue.cjs');
 const { createCreator } = require('./lib/creator.cjs');
@@ -260,6 +260,49 @@ function createServer({
     await fila.enfileirar('publicar', REPUBLICAR);
   }
 
+  // A mensagem da vez para o status do lead, já preenchida; null quando não há nada a mandar hoje.
+  async function mensagemDaVez(lead) {
+    const c = await config.read(), m = c.mensagens, hoje = dataSP(new Date().toISOString());
+    const dia = lead.status === 'apresentado' ? followupDevido(lead, hoje) : null;
+    const [tipo, modelo] = {
+      enviar: ['abertura', m.abertura], abordado: ['apresentacao', m.apresentacao], preco: ['preco', `${m.antesPreco}\n\n${m.preco}`], aceitou: ['fechamento', m.fechamento],
+      apresentado: dia ? [`follow${dia}`, m[`follow${dia}`]] : [],
+    }[lead.status] ?? [];
+    if (!tipo) return null;
+    const texto = preencher(modelo, {
+      nome: lead.nome, link_previa: lead.publicUrl, link_whatsapp: c.whatsapp && linkWhatsapp(c.whatsapp),
+      entrada: reais(c.entradaCents), mensalidade: reais(c.mensalidadeCents),
+    });
+    const handle = handleDe(lead.instagram ?? '');
+    return {
+      tipo, texto, whatsapp: linkMensagem(lead.telefone, texto), instagram: handle ? `https://ig.me/m/${handle}` : null,
+      precisaRenovar: tipo === 'apresentacao' && lead.previaCriada !== hoje,
+      acao: tarefasDeHoje([lead], hoje)[0]?.acao ?? null,
+    };
+  }
+
+  async function mensagemDoLead(id) {
+    const mensagem = await mensagemDaVez(await exigirLead(id));
+    if (!mensagem) throw fail(400, 'Não há mensagem para mandar a este lead hoje.');
+    return mensagem;
+  }
+
+  // O dono mandou a mensagem por conta própria: o sistema só anota e anda com o status.
+  async function registrarEnvio(id, corpo) {
+    if (!objeto(corpo) || Object.keys(corpo).some((c) => !['tipo', 'canal'].includes(c))) throw fail(400, 'Pedido inválido.');
+    if (!['instagram', 'whatsapp'].includes(corpo.canal)) throw fail(400, 'Informe o canal: instagram ou whatsapp.');
+    const lead = await exigirLead(id);
+    const vez = await mensagemDoLead(id);
+    if (corpo.tipo !== vez.tipo) throw fail(409, 'Esta não é a mensagem da vez. Atualize a ficha.');
+    if (vez.precisaRenovar) throw fail(409, 'Renove e publique a prévia antes de mandar a apresentação.');
+    await store.update(id, (registro) => {
+      registro.historico.push({ em: new Date().toISOString(), tipo: 'envio', texto: `Mensagem (${vez.tipo}) enviada por ${corpo.canal}.`, canal: corpo.canal, mensagem: vez.texto });
+      if (vez.tipo.startsWith('follow')) registro.followups = [...registro.followups, Number(vez.tipo.slice(6))];
+    });
+    const proximo = { enviar: 'abordado', abordado: 'apresentado' }[lead.status];
+    if (proximo) await store.setStatus(id, proximo);
+  }
+
   async function estadoDasIntegracoes() {
     return { instagram: { ...(await instagram.estado()), conectando: conexao.conectando, ...(conexao.erro ? { erro: conexao.erro } : {}) } };
   }
@@ -403,6 +446,16 @@ function createServer({
           else if (acao === 'publicar') await publicarLead(id);
           else await descartarPagina(id);
           return enviar(acao === 'descartar-pagina' ? 200 : 202, await situacaoDaCriacao(id));
+        }
+      }
+
+      const rotaMensagem = pathname.match(/^\/api\/leads\/([^/]+)\/(mensagem|enviei)$/);
+      if (rotaMensagem) {
+        const id = decodeURIComponent(rotaMensagem[1]);
+        if (method === 'GET' && rotaMensagem[2] === 'mensagem') return enviar(200, await mensagemDoLead(id));
+        if (method === 'POST' && rotaMensagem[2] === 'enviei') {
+          await registrarEnvio(id, await lerCorpo(req, LIMITE_CORPO));
+          return enviar(200, { lead: await store.getLead(id) });
         }
       }
 

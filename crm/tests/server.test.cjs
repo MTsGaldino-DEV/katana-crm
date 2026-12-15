@@ -359,3 +359,80 @@ test('republicar tira do ar quem saiu da lista e não renova ninguém', async (t
   assert.deepEqual(chamadas.find(([nome]) => nome === 'podar')[1], []);
   assert.equal((await json('/api/republicar')).corpo.estado, 'pronto');
 });
+
+// Envio e acompanhamento: lead já publicado (Enviar prospecção) com as mensagens padrão.
+async function abrirEnvio(t) {
+  const app = await abrirPublicacao(t);
+  await app.enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+  await app.enviar('POST', `/api/leads/${app.id}/publicar`, {});
+  await app.esperar();
+  const mensagem = (tipo) => app.json(`/api/leads/${app.id}/mensagem`);
+  const enviei = (tipo, canal) => app.enviar('POST', `/api/leads/${app.id}/enviei`, { tipo, canal });
+  const lead = async () => (await app.json(`/api/leads/${app.id}`)).corpo.lead;
+  return { ...app, mensagem, enviei, lead };
+}
+
+test('Enviei registra canal e data e muda o status', async (t) => {
+  const { mensagem, enviei, lead, loja, id } = await abrirEnvio(t);
+  const abertura = (await mensagem()).corpo;
+  assert.equal(abertura.tipo, 'abertura');
+  assert.equal(abertura.texto, 'Opa, MK Barbearia! Tudo bem?');
+  assert.equal(abertura.whatsapp, `https://wa.me/5533988398451?text=${encodeURIComponent(abertura.texto)}`);
+  assert.equal(abertura.instagram, 'https://ig.me/m/mkbarbearia82');
+  assert.equal(abertura.precisaRenovar, false);
+
+  assert.equal((await enviei('abertura', 'telegram')).status, 400);
+  assert.equal((await enviei('apresentacao', 'whatsapp')).status, 409); // não é a mensagem da vez
+  assert.equal((await lead()).status, 'enviar');
+  assert.equal((await enviei('abertura', 'whatsapp')).status, 200);
+  let atual = await lead();
+  assert.equal(atual.status, 'abordado');
+  const envio = atual.historico.findLast((h) => h.tipo === 'envio');
+  assert.deepEqual([envio.canal, envio.mensagem], ['whatsapp', abertura.texto]);
+  assert.match(envio.em, /^\d{4}-\d{2}-\d{2}T/);
+
+  const apresentacao = (await mensagem()).corpo;
+  assert.equal(apresentacao.tipo, 'apresentacao');
+  assert.match(apresentacao.texto, /https:\/\/previas\.pages\.dev\/mk/);
+  assert.equal((await enviei('apresentacao', 'instagram')).status, 200);
+  atual = await lead();
+  assert.equal(atual.status, 'apresentado');
+  assert.ok(atual.apresentadoEm);
+
+  assert.equal((await mensagem()).status, 400); // nada devido no dia da apresentação
+  await loja().update(id, (r) => { r.apresentadoEm = new Date(Date.now() - 3 * 86400000).toISOString(); });
+  assert.equal((await mensagem()).corpo.tipo, 'follow2');
+  assert.equal((await enviei('follow2', 'whatsapp')).status, 200);
+  atual = await lead();
+  assert.equal(atual.status, 'apresentado');
+  assert.deepEqual(atual.followups, [2]);
+  assert.equal((await mensagem()).status, 400); // o do dia 2 já foi
+});
+
+test('apresentação com prévia antiga pede renovação antes', async (t) => {
+  const { mensagem, enviei, lead, loja, id } = await abrirEnvio(t);
+  await enviei('abertura', 'whatsapp');
+  await loja().update(id, (r) => { r.previaCriada = '2020-01-01'; });
+  const { corpo } = await mensagem();
+  assert.equal(corpo.tipo, 'apresentacao');
+  assert.equal(corpo.precisaRenovar, true);
+  assert.equal((await enviei('apresentacao', 'whatsapp')).status, 409);
+  assert.equal((await lead()).status, 'abordado');
+});
+
+test('preço e fechamento seguem no mesmo status depois de Enviei', async (t) => {
+  const { mensagem, enviei, lead, loja, id } = await abrirEnvio(t);
+  await loja().setStatus(id, 'preco');
+  const preco = (await mensagem()).corpo;
+  assert.equal(preco.tipo, 'preco');
+  assert.match(preco.texto, /Isso é só uma prévia/);
+  assert.match(preco.texto, /R\$ 197 \+ R\$ 29,90 por mês/);
+  assert.equal((await enviei('preco', 'whatsapp')).status, 200);
+  assert.equal((await lead()).status, 'preco');
+  await loja().setStatus(id, 'aceitou');
+  assert.equal((await mensagem()).corpo.tipo, 'fechamento');
+  assert.equal((await enviei('fechamento', 'whatsapp')).status, 200);
+  assert.equal((await lead()).status, 'aceitou');
+  await loja().setStatus(id, 'revisar');
+  assert.equal((await mensagem()).status, 400); // sem mensagem nesse status
+});

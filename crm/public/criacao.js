@@ -187,3 +187,72 @@ function acompanharPublicacao(lead, texto, botoes) {
     return false;
   });
 }
+
+// Envio e acompanhamento: a mensagem da vez, os links para mandar e o "Enviei" de cada canal.
+// O sistema nunca manda nada; o dono cola e envia no Instagram ou no WhatsApp.
+const CANAIS = { instagram: 'Instagram', whatsapp: 'WhatsApp' };
+function acaoDeEnvio(lead, container) {
+  const bloco = el('div');
+  container.append(bloco);
+  api(`/api/leads/${lead.id}/mensagem`).then((m) => {
+    if (m.acao) bloco.append(el('p', 'muted', `Próxima ação: ${m.acao}`));
+    const botoes = el('div', 'row'), estado = el('p', 'muted');
+    if (m.precisaRenovar) { // a prévia expira em 7 dias: renova e publica antes de liberar o texto
+      const renovar = el('button', 'btn red', 'Renovar e publicar');
+      renovar.onclick = async () => {
+        aviso('');
+        try { await api(`/api/leads/${lead.id}/publicar`, { method: 'POST', body: {} }); acompanharPublicacao(lead, estado, botoes); }
+        catch (e) { aviso(e.message); }
+      };
+      botoes.append(renovar);
+      bloco.append(el('p', '', 'A prévia foi criada em outro dia. Renove e publique antes de mandar a apresentação.'), botoes, estado);
+      return;
+    }
+    const texto = Object.assign(el('textarea'), { value: m.texto, readOnly: true, rows: 6 });
+    texto.setAttribute('aria-label', 'Mensagem pronta');
+    const links = el('div', 'row'), enviei = el('div', 'row');
+    for (const canal of ['instagram', 'whatsapp']) {
+      const abrir = m[canal] && linkSeguro(canal === 'instagram' ? 'Abrir o Instagram (copia a mensagem)' : 'Abrir o WhatsApp', m[canal]);
+      if (abrir) {
+        abrir.className = 'btn';
+        abrir.dataset.canal = canal;
+        if (canal === 'instagram') abrir.addEventListener('click', () => navigator.clipboard?.writeText(m.texto).catch(() => aviso('Não consegui copiar: selecione o texto e copie.')));
+        links.append(abrir);
+      }
+      const feito = el('button', 'btn red', `Enviei pelo ${CANAIS[canal]}`);
+      feito.onclick = async () => {
+        aviso('');
+        try { await api(`/api/leads/${lead.id}/enviei`, { method: 'POST', body: { tipo: m.tipo, canal } }); await recarregarFicha(lead); }
+        catch (e) { aviso(e.message); }
+      };
+      enviei.append(feito);
+    }
+    bloco.append(texto, links, enviei);
+  }, (e) => bloco.append(el('p', 'muted', e.message)));
+}
+for (const status of ['enviar', 'abordado', 'apresentado', 'preco', 'aceitou']) acoesDaFicha[status] = acaoDeEnvio;
+
+// Cancelado: se a página ainda está no ar, oferece refazer o site sem ela.
+acoesDaFicha.cancelado = (lead, container) => {
+  if (!lead.publicUrl) return;
+  const botao = el('button', 'btn', 'Tirar a página do ar'), estado = el('p', 'muted');
+  botao.onclick = async () => {
+    botao.disabled = true;
+    aviso('');
+    try {
+      await api('/api/republicar', { method: 'POST', body: {} });
+      estado.textContent = 'Republicando o site sem a página…';
+      const espera = async () => {
+        if (!estado.isConnected) return;
+        const s = await api('/api/republicar').catch(() => ({ estado: 'rodando' }));
+        if (s.estado === 'falhou') { estado.textContent = `A republicação falhou: ${s.erro}`; botao.disabled = false; }
+        else if (s.estado === 'pronto') estado.textContent = 'Pronto: a página saiu do ar.';
+        else setTimeout(espera, 2000);
+      };
+      setTimeout(espera, 1000);
+    } catch (e) { aviso(e.message); botao.disabled = false; }
+  };
+  const linha = el('div', 'row');
+  linha.append(botao);
+  container.append(linha, estado);
+};

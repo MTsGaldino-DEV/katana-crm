@@ -21,13 +21,25 @@ const plural = (n) => `${n} ${n === 1 ? 'barbearia' : 'barbearias'}`;
 const ACAO_FIXA = { aceitou: 'Fechar no WhatsApp', preco: 'Enviar o preço', enviar: 'Enviar a abertura', revisar: 'Revisar a página', criar: 'Colar os links' };
 const ORDEM = ['aceitou', 'preco', 'apresentado', 'enviar', 'revisar', 'criar'];
 
-function acaoApresentado(lead, hoje) {
+// Dia do follow-up a mandar hoje (2, 5 ou 7) ou null; passados 7 dias não há mais o que mandar.
+function followupDevido(lead, hoje) {
   if (!lead.apresentadoEm) return null;
   const dias = diasEntre(dataSP(lead.apresentadoEm), hoje);
-  if (dias > 7) return 'Marcar como perdido (sem resposta)';
-  const feitos = lead.followups ?? [];
-  const vencido = [2, 5, 7].filter((dia) => dias >= dia && !feitos.includes(dia)).pop();
-  return vencido ? `Follow-up do dia ${vencido}` : null;
+  if (dias > 7) return null;
+  return [2, 5, 7].filter((dia) => dias >= dia && !(lead.followups ?? []).includes(dia)).pop() ?? null;
+}
+
+function acaoApresentado(lead, hoje) {
+  if (!lead.apresentadoEm) return null;
+  if (diasEntre(dataSP(lead.apresentadoEm), hoje) > 7) return 'Marcar como perdido (sem resposta)';
+  const dia = followupDevido(lead, hoje);
+  return dia ? `Follow-up do dia ${dia}` : null;
+}
+
+// Link do WhatsApp do lead com a mensagem pronta; null se o telefone não tem 10 ou 11 dígitos.
+function linkMensagem(telefone, texto) {
+  const digitos = String(telefone ?? '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  return /^\d{10,11}$/.test(digitos) ? `https://wa.me/55${digitos}?text=${encodeURIComponent(texto)}` : null;
 }
 
 function tarefasDeHoje(leads, hoje) {
@@ -43,4 +55,4 @@ function tarefasDeHoje(leads, hoje) {
   return tarefas;
 }
 
-module.exports = { preencher, reais, linkWhatsapp, tarefasDeHoje, dataSP };
+module.exports = { preencher, reais, linkWhatsapp, linkMensagem, followupDevido, tarefasDeHoje, dataSP };

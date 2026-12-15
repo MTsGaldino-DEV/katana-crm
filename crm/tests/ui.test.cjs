@@ -377,3 +377,36 @@ test('revisão mostra a prévia, o que não foi achado e aceita pedido de ajuste
   assert.deepEqual(ajustes, ['deixe o título maior']);
   assert.deepEqual(erros, []);
 });
+
+test('botão do Instagram copia a mensagem e Enviei anda o status', async (t) => {
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const criador = ({ store }) => ({
+    criar: async (id) => {
+      await store.update(id, (r) => { Object.assign(r, { slug: 'mk', publicUrl: 'https://previas.pages.dev/mk', previaCriada: hoje }); });
+      await store.setStatus(id, 'enviar', { sistema: true });
+    },
+    ajustar: async () => {},
+  });
+  const { page, erros, base } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso } });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+  await page.context().route(/^https:\/\/ig\.me\//, (rota) => rota.abort()); // a aba do Instagram não precisa abrir de verdade
+  await irParaLeads(page);
+  await cartoes(page, 'avaliar').first().click();
+  await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
+  await page.fill('#q-instagram', '@mk');
+  await page.locator('#ficha button', { hasText: 'Criar biolink' }).click();
+
+  const mensagem = page.locator('#ficha textarea[aria-label="Mensagem pronta"]');
+  await mensagem.waitFor({ timeout: 10000 });
+  assert.match(await mensagem.inputValue(), /^Opa, Barbearia Um! Tudo bem\?$/);
+  const instagram = page.locator('#ficha a[data-canal=instagram]');
+  assert.equal(await instagram.getAttribute('href'), 'https://ig.me/m/mk');
+  assert.match(await page.locator('#ficha a[data-canal=whatsapp]').getAttribute('href'), /^https:\/\/wa\.me\/55\d{10,11}\?text=Opa/);
+  await instagram.click();
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('Opa, '));
+
+  await page.locator('#ficha button', { hasText: 'Enviei pelo Instagram' }).click();
+  await page.locator('#ficha .pill', { hasText: 'Abordado' }).waitFor();
+  assert.match(await page.locator('#ficha textarea[aria-label="Mensagem pronta"]').inputValue(), /previas\.pages\.dev\/mk/);
+  assert.deepEqual(erros, []);
+});
