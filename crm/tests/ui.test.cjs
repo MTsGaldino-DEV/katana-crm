@@ -15,11 +15,11 @@ const doMaps = (nome, lugar, extra = {}) => ({
 
 // Sobe o servidor com as barbearias dadas, abre uma página e fecha tudo no fim do teste.
 // Falha de script ou de CSP no console derruba o teste.
-async function abrirUi(t, leads, { largura = 1280 } = {}) {
+async function abrirUi(t, leads, { largura = 1280, servidor = {} } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-ui-'));
   await fs.mkdir(path.join(dataDir, 'capturas'));
   await fs.writeFile(path.join(dataDir, 'capturas', 'maps-teste.json'), JSON.stringify({ consulta: 'barbearias em gv', leads }));
-  const server = createServer({ dataDir });
+  const server = createServer({ dataDir, ...servidor });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch();
   t.after(async () => {
@@ -149,5 +149,147 @@ test('descartar e voltar para avaliar pela ficha', async (t) => {
   await page.locator('#ficha button', { hasText: 'Fechar' }).click();
   assert.equal(await cartoes(page, 'avaliar').count(), 1);
   assert.equal(await cartoes(page, 'descartada').count(), 0);
+  assert.deepEqual(erros, []);
+});
+
+// Capturas: o Maps falso espera o teste liberar, para dar tempo de ver o andamento na tela.
+function mapsLento(leads) {
+  let liberar;
+  const espera = new Promise((resolve) => { liberar = resolve; });
+  const capturarMaps = async (consulta, { onProgress }) => {
+    onProgress({ stage: 'details', found: 2, collected: 1, total: 2 });
+    await espera;
+    return { consulta, leads };
+  };
+  return { capturarMaps, liberar };
+}
+const iniciarCaptura = async (page, segmento = 'Barbearia', cidade = 'Governador Valadares') => {
+  await page.click('aside button[data-t=captura]');
+  await page.fill('#seg', segmento);
+  await page.fill('#cid', cidade);
+  await page.fill('#lim', '2');
+  await page.click('#cap-iniciar');
+};
+
+test('captura mostra andamento e os leads novos aparecem em Avaliar', async (t) => {
+  const { capturarMaps, liberar } = mapsLento([doMaps('<img src=x onerror="window.__xss=1">Barbearia Nova', 'n'), doMaps('Barbearia Dois', 'o')]);
+  const { page, erros } = await abrirUi(t, [], { servidor: { capturarMaps } });
+  await iniciarCaptura(page);
+  await page.locator('#cap-estado', { hasText: '1 de 2' }).waitFor();
+  assert.equal(await page.locator('#cap-iniciar').isDisabled(), true);
+  liberar();
+  await page.locator('#cap-estado', { hasText: 'Captura concluída' }).waitFor();
+  assert.match(await page.locator('#cap-estado').textContent(), /2 novos/);
+  assert.equal(await page.locator('#cap-iniciar').isDisabled(), false);
+  const linha = page.locator('#cap-tabela tr', { hasText: 'Barbearia em Governador Valadares' });
+  assert.match(await linha.textContent(), /Google Maps/);
+  await irParaLeads(page);
+  assert.equal(await cartoes(page, 'avaliar').count(), 2);
+  assert.match(await cartoes(page, 'avaliar').first().textContent(), /Barbearia/);
+  assert.equal(await page.locator('#kanban img').count(), 0);
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  assert.deepEqual(erros, []);
+});
+
+test('busca com HTML aparece como texto na tabela de capturas', async (t) => {
+  const { capturarMaps, liberar } = mapsLento([doMaps('Barbearia Um', 'a')]);
+  liberar();
+  const { page, erros } = await abrirUi(t, [], { servidor: { capturarMaps } });
+  const segmento = '<img src=x onerror="window.__xss=1">';
+  await iniciarCaptura(page, segmento);
+  await page.locator('#cap-estado', { hasText: 'Captura concluída' }).waitFor();
+  assert.match(await page.locator('#cap-tabela').textContent(), /<img src=x onerror="window.__xss=1"> em Governador Valadares/);
+  assert.equal(await page.locator('#captura img').count(), 0);
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  assert.deepEqual(erros, []);
+});
+
+test('captura sem resultado mostra a mensagem e o Lead Scraper indisponível não trava o Maps', async (t) => {
+  const capturarMaps = async () => ({ leads: [] });
+  const { page, erros } = await abrirUi(t, [], { servidor: { capturarMaps } });
+  await page.click('aside button[data-t=captura]');
+  await page.locator('#cap-osm-aviso').waitFor(); // servidor sem a ponte: o aviso explica
+  assert.equal(await page.locator('.fonte[data-f=osm]').isDisabled(), true);
+  await page.fill('#seg', 'Barbearia');
+  await page.fill('#cid', 'Governador Valadares');
+  await page.click('#cap-iniciar');
+  await page.locator('#cap-estado', { hasText: 'Nenhum resultado encontrado' }).waitFor();
+  assert.equal(await page.locator('#cap-iniciar').isDisabled(), false);
+  assert.deepEqual(erros, []);
+});
+
+test('Lead Scraper usa cidade e segmento da ponte e limita o raio a 25 km', async (t) => {
+  const pedidos = [];
+  const osm = {
+    opcoes: async () => ({ cidades: ['Governador Valadares', 'Ipatinga'], segmentos: ['barbearia', 'academia'] }),
+    capturarOsm: async (pedido) => { pedidos.push(pedido); return { consulta: `${pedido.segmento} em ${pedido.cidade}`, leads: [doMaps('Barbearia Osm', 'z', { origem: 'OpenStreetMap' })] }; },
+  };
+  const { page, erros } = await abrirUi(t, [], { servidor: { osm } });
+  await page.click('aside button[data-t=captura]');
+  await page.click('.fonte[data-f=osm]');
+  await page.selectOption('#seg-osm', 'academia');
+  await page.selectOption('#cid-osm', 'Ipatinga');
+  await page.fill('#raio', '30');
+  await page.click('#cap-iniciar');
+  await page.locator('#cap-estado', { hasText: 'entre 0,2 e 25' }).waitFor(); // raio acima de 25 km não vai ao servidor
+  assert.equal(pedidos.length, 0);
+  await page.fill('#raio', '7');
+  await page.click('#cap-iniciar');
+  await page.locator('#cap-estado', { hasText: 'Captura concluída' }).waitFor();
+  assert.deepEqual(pedidos.map(({ segmento, cidade, raioKm }) => ({ segmento, cidade, raioKm })), [{ segmento: 'academia', cidade: 'Ipatinga', raioKm: 7 }]);
+  assert.match(await page.locator('#cap-tabela').textContent(), /Lead Scraper/);
+  assert.deepEqual(erros, []);
+});
+
+test('preço salvo continua depois de recarregar', async (t) => {
+  const { page, erros, base } = await abrirUi(t, []);
+  const abrirPrecos = async () => {
+    await page.click('aside button[data-t=config]');
+    await page.click('#abas button[data-a=precos]');
+  };
+  await abrirPrecos();
+  assert.equal(await page.inputValue('#cfg-entrada'), '197');
+  assert.equal(await page.inputValue('#cfg-mensalidade'), '29,90');
+  await page.fill('#cfg-entrada', '250');
+  await page.fill('#cfg-mensalidade', '35,50');
+  await page.click('[data-aba=precos] button:has-text("Salvar")');
+  await page.locator('#cfg-aviso', { hasText: 'salvas' }).waitFor();
+  const { config } = await (await page.request.get(`${base}/api/config`)).json();
+  assert.deepEqual([config.entradaCents, config.mensalidadeCents], [25000, 3550]);
+  await page.reload();
+  await abrirPrecos();
+  assert.equal(await page.inputValue('#cfg-entrada'), '250');
+  assert.equal(await page.inputValue('#cfg-mensalidade'), '35,50');
+  assert.deepEqual(erros, []);
+});
+
+test('configurações: valor inválido é recusado e mensagens são salvas', async (t) => {
+  const { page, erros, base } = await abrirUi(t, []);
+  await page.click('aside button[data-t=config]');
+  assert.equal(await page.locator('[data-aba=integra]').getByText('Em breve').count(), 2);
+  await page.click('#abas button[data-a=precos]');
+  await page.fill('#cfg-entrada', 'abc');
+  await page.click('[data-aba=precos] button:has-text("Salvar")');
+  await page.locator('#cfg-aviso', { hasText: 'Informe' }).waitFor();
+  await page.click('#abas button[data-a=msgs]');
+  assert.equal(await page.locator('[data-aba=msgs] textarea').count(), 8);
+  await page.fill('#msg-abertura', 'Oi, {nome}!');
+  await page.click('[data-aba=msgs] button:has-text("Salvar")');
+  await page.locator('#cfg-aviso', { hasText: 'salvas' }).waitFor();
+  assert.equal((await (await page.request.get(`${base}/api/config`)).json()).config.mensagens.abertura, 'Oi, {nome}!');
+  assert.deepEqual(erros, []);
+});
+
+test('captura e configurações em 390px não rolam para o lado', async (t) => {
+  const { page, erros } = await abrirUi(t, [], { largura: 390 });
+  const cabe = async (onde) => {
+    const [scroll, janela] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(scroll <= janela, `${onde}: ${scroll} > ${janela}`);
+  };
+  await page.click('aside button[data-t=captura]');
+  await cabe('captura');
+  await page.click('aside button[data-t=config]');
+  await cabe('integrações');
+  for (const aba of ['precos', 'msgs']) { await page.click(`#abas button[data-a=${aba}]`); await cabe(aba); }
   assert.deepEqual(erros, []);
 });

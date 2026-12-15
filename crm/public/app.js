@@ -27,8 +27,9 @@ async function api(url, opcoes = {}) {
 }
 
 // Mensagem na tela; dentro da ficha aberta ela aparece na própria ficha. Texto vazio apaga.
-function aviso(texto, ok = false) {
-  const alvo = $('#ficha').open ? $('#f-aviso') : $('#aviso');
+// Telas com mensagem própria (captura, configurações) passam o elemento em `onde`.
+function aviso(texto, ok = false, onde) {
+  const alvo = onde ?? ($('#ficha').open ? $('#f-aviso') : $('#aviso'));
   if (!alvo) return;
   alvo.textContent = texto;
   alvo.className = ok ? 'aviso ok' : 'aviso';

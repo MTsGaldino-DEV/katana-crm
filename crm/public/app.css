@@ -95,6 +95,28 @@ td{overflow-wrap:anywhere}
 .lead span{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
 .pill{display:inline-block;background:var(--red-65);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
 
+/* captura */
+.fontes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:18px}
+.fonte{border:2px solid var(--line);background:var(--panel);border-radius:22px;padding:18px;text-align:left;overflow-wrap:anywhere}
+.fonte[aria-pressed=true]{border-color:var(--red);background:var(--red-45)}
+.fonte:disabled{opacity:.5;cursor:default}
+.fonte b{display:block;font-family:var(--display);font-weight:400;margin-bottom:6px}
+.form{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) auto;gap:12px;align-items:end;margin-bottom:18px}
+.form.osm{grid-template-columns:minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto}
+.trilho{display:block;height:6px;border-radius:4px;background:var(--line);margin-top:8px}
+.trilho i{display:block;height:100%;border-radius:4px;background:var(--red)}
+.panel h2{margin-bottom:8px}
+#cap-tabela td:not(:nth-child(3)){white-space:nowrap}
+#cap-tabela td:nth-child(3){min-width:170px}
+
+/* configurações */
+.item{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.grade{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.acoes{margin-top:16px}
+#msg-lista label{margin-top:14px}
+#msg-lista textarea{resize:vertical}
+code{background:var(--panel-2);border-radius:6px;padding:1px 6px}
+
 /* ficha */
 dialog{border:0;color:var(--white);background:var(--panel)}
 dialog::backdrop{background:rgba(0,0,0,.72)}
@@ -118,7 +140,7 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
   body{display:block}
   aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:14px}
   .marca{width:100%;padding-bottom:8px}.marca i{display:none}aside .cfg{margin:0}
-  main{padding:18px}.duas{grid-template-columns:1fr}
+  main{padding:18px}.duas,.fontes,.form,.form.osm,.grade{grid-template-columns:minmax(0,1fr)}
   .numeros{grid-template-columns:1fr 1fr}
   .numeros div{padding:16px}
   .numeros div:nth-child(odd){border-left:0}

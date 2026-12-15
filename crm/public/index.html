@@ -11,7 +11,9 @@
 <aside>
   <div class="marca">PROSPEC<i></i></div>
   <button data-t="inicio" aria-current="page">Início</button>
+  <button data-t="captura">Captura de leads</button>
   <button data-t="leads">Leads</button>
+  <button data-t="config" class="cfg">Configurações</button>
 </aside>
 
 <main>
@@ -20,12 +22,33 @@
   <section id="inicio" class="on">
     <div class="topo">
       <div><h1>Início</h1><p id="data-hoje"></p></div>
+      <button class="btn red" id="ir-captura">Capturar leads</button>
     </div>
     <div class="numeros" id="numeros"></div>
     <div class="duas">
       <div class="hoje"><h2>Para fazer hoje</h2><ul id="hoje"></ul></div>
       <div class="pilha"><h2>Onde estão os leads</h2><div id="pilha"></div></div>
     </div>
+  </section>
+
+  <section id="captura">
+    <div class="topo"><div><h1>Captura de leads</h1><p>Cada resultado novo entra em Leads com o status Avaliar.</p></div></div>
+    <div class="fontes">
+      <button class="fonte" data-f="maps" aria-pressed="true"><b>Google Maps</b>Navegador visível percorre a lista do Maps. Traz telefone e endereço.</button>
+      <button class="fonte" data-f="osm" aria-pressed="false"><b>Lead Scraper</b>OpenStreetMap, busca por segmento e raio. Analisa o site da empresa.</button>
+    </div>
+    <div id="cap-osm-aviso" class="aviso" hidden></div>
+    <div class="form" id="cap-form">
+      <div data-so="maps"><label for="seg">Segmento</label><input id="seg" maxlength="100" value="Barbearia"></div>
+      <div data-so="osm" hidden><label for="seg-osm">Segmento</label><select id="seg-osm"></select></div>
+      <div data-so="maps"><label for="cid">Cidade</label><input id="cid" maxlength="100" value="Governador Valadares"></div>
+      <div data-so="osm" hidden><label for="cid-osm">Cidade</label><select id="cid-osm"></select></div>
+      <div><label for="lim">Limite</label><input id="lim" type="number" min="1" max="500" step="1" value="30"></div>
+      <div data-so="osm" hidden><label for="raio">Raio (km)</label><input id="raio" type="number" min="0.2" max="25" step="0.1" value="5"></div>
+      <button class="btn red" id="cap-iniciar">Iniciar captura</button>
+    </div>
+    <div id="cap-estado" class="aviso" role="status" hidden></div>
+    <div class="panel scroll"><h2>Capturas anteriores</h2><div id="cap-tabela"></div></div>
   </section>
 
   <section id="leads">
@@ -47,6 +70,43 @@
     <div class="kanban" id="kanban"></div>
     <div class="panel scroll" id="lista" hidden></div>
   </section>
+
+  <section id="config">
+    <div class="topo">
+      <div><h1>Configurações</h1></div>
+      <div class="seg" id="abas">
+        <button data-a="integra" aria-pressed="true">Integrações</button>
+        <button data-a="precos" aria-pressed="false">Preços</button>
+        <button data-a="msgs" aria-pressed="false">Mensagens</button>
+      </div>
+    </div>
+    <div id="cfg-aviso" class="aviso" role="alert" hidden></div>
+
+    <div data-aba="integra">
+      <div class="panel item"><div><h3>Instagram</h3><span class="muted">Login em uma janela separada. O sistema não vê a senha.</span></div><span class="muted">Em breve</span></div>
+      <div class="panel item"><div><h3>WhatsApp</h3><span class="muted">Conexão por QR Code.</span></div><span class="muted">Em breve</span></div>
+    </div>
+
+    <div data-aba="precos" hidden>
+      <div class="panel grade">
+        <div><label for="cfg-entrada">Entrada (R$)</label><input id="cfg-entrada" inputmode="decimal" maxlength="12"></div>
+        <div><label for="cfg-mensalidade">Mensalidade (R$)</label><input id="cfg-mensalidade" inputmode="decimal" maxlength="12"></div>
+        <div><label for="cfg-instagram">Seu Instagram</label><input id="cfg-instagram" maxlength="500" placeholder="@seuusuario"></div>
+        <div><label for="cfg-whatsapp">Seu WhatsApp</label><input id="cfg-whatsapp" maxlength="500" placeholder="5533999999999"></div>
+        <div><label for="cfg-projetoPages">Projeto no Cloudflare Pages</label><input id="cfg-projetoPages" maxlength="500"></div>
+        <div><label for="cfg-enderecoPublicado">Endereço das prévias</label><input id="cfg-enderecoPublicado" maxlength="500" placeholder="https://exemplo.pages.dev"></div>
+      </div>
+      <div class="acoes"><button class="btn red" id="cfg-salvar-precos">Salvar</button></div>
+    </div>
+
+    <div data-aba="msgs" hidden>
+      <div class="panel">
+        <p class="muted">Variáveis: <code>{nome}</code>, <code>{link_previa}</code>, <code>{link_whatsapp}</code>, <code>{entrada}</code>, <code>{mensalidade}</code>.</p>
+        <div id="msg-lista"></div>
+      </div>
+      <div class="acoes"><button class="btn red" id="cfg-salvar-msgs">Salvar</button></div>
+    </div>
+  </section>
 </main>
 
 <dialog id="ficha" aria-labelledby="f-nome"></dialog>
@@ -63,5 +123,7 @@
 <script src="/app.js"></script>
 <script src="/ficha.js"></script>
 <script src="/leads.js"></script>
+<script src="/captura.js"></script>
+<script src="/config.js"></script>
 </body>
 </html>
