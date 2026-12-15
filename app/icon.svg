@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <pattern id="listras" width="15" height="15" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <rect width="15" height="15" fill="#f3ede2" />
+      <rect y="5" width="15" height="5" fill="#0b0a09" />
+      <rect y="10" width="15" height="5" fill="#c9a24d" />
+    </pattern>
+    <linearGradient id="vidro" x1="0" x2="1">
+      <stop offset="0" stop-color="#000" stop-opacity=".45" />
+      <stop offset=".35" stop-color="#fff" stop-opacity=".35" />
+      <stop offset=".6" stop-color="#fff" stop-opacity="0" />
+      <stop offset="1" stop-color="#000" stop-opacity=".5" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0b0a09" />
+  <rect x="22" y="13" width="20" height="38" fill="url(#listras)" />
+  <rect x="22" y="13" width="20" height="38" fill="url(#vidro)" />
+  <rect x="19" y="7" width="26" height="7" rx="3.5" fill="#c9a24d" />
+  <rect x="19" y="50" width="26" height="7" rx="3.5" fill="#c9a24d" />
+</svg>
