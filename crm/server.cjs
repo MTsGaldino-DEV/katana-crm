@@ -59,6 +59,27 @@ function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, os
     };
   }
 
+  // Só o dono dispara, pelo clique: o clique é a autorização para ler aquele site. O retorno é texto da internet.
+  async function analisarLead(id) {
+    if (!osm) throw fail(400, 'A análise do site não está disponível neste servidor.');
+    const lead = await store.getLead(id);
+    if (!/^https?:\/\//i.test(lead.site ?? '')) throw fail(400, 'Este lead não tem site para analisar.');
+    const r = await osm.analisarSite(lead);
+    const texto = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
+    const link = (v) => (/^https?:\/\//i.test(v ?? '') ? texto(v, 2000) : '');
+    const analise = {
+      resumo: texto(r.resumo, 500), whatsapp: link(r.whatsapp) || null, analisadoEm: new Date().toISOString(),
+      observacoes: (Array.isArray(r.observacoes) ? r.observacoes : []).filter((o) => typeof o === 'string').map((o) => texto(o, 300)).filter(Boolean).slice(0, 10),
+    };
+    const instagram = link(r.instagram), telefone = texto(r.telefone, 40);
+    return store.update(id, (registro) => {
+      registro.analise = analise;
+      if (!lead.instagram && instagram) registro.instagram = instagram; // só preenche o que falta
+      if (!lead.telefone && telefone) registro.telefone = telefone;
+      registro.historico.push({ em: analise.analisadoEm, tipo: 'analise', texto: 'Site analisado.' });
+    });
+  }
+
   async function alterarLead(id, corpo) {
     const permitidos = ['status', 'motivo', 'notas', 'revisao', 'dados'];
     if (!objeto(corpo) || Object.keys(corpo).some((c) => !permitidos.includes(c)) ||
@@ -140,6 +161,10 @@ function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, os
       if (method === 'GET' && pathname === '/api/capturas') return enviar(200, await store.listCaptures());
       if (method === 'GET' && pathname === '/api/job') return enviar(200, job);
       if (method === 'GET' && pathname === '/api/config') return enviar(200, { config: await config.read() });
+      if (method === 'GET' && pathname === '/api/fontes/osm') {
+        if (!osm) throw fail(400, 'A captura pelo OpenStreetMap não está disponível neste servidor.');
+        return enviar(200, await osm.opcoes());
+      }
       if (method === 'PUT' && pathname === '/api/config') return enviar(200, { config: await config.write(await lerCorpo(req, LIMITE_CORPO)) });
 
       if (method === 'POST' && pathname === '/api/capturas') {
@@ -149,6 +174,14 @@ function createServer({ dataDir = path.join(__dirname, 'data'), capturarMaps, os
         enviar(202, job);
         capturar(pedido);
         return;
+      }
+
+      const rotaAnalise = pathname.match(/^\/api\/leads\/([^/]+)\/analisar$/);
+      if (rotaAnalise && method === 'POST') {
+        const id = decodeURIComponent(rotaAnalise[1]);
+        if (!ID_LEAD.test(id)) throw fail(404, 'Lead não encontrado.');
+        await lerCorpo(req, 64);
+        return enviar(200, { lead: await analisarLead(id) });
       }
 
       const rotaLead = pathname.match(/^\/api\/leads\/([^/]+)$/);
@@ -175,7 +208,7 @@ module.exports = { createServer };
 if (require.main === module) {
   const porta = Number(process.env.PORT || 3200);
   if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error('PORT inválida.');
-  const server = createServer();
+  const server = createServer({ osm: require('./lib/osm.cjs').createOsm() });
   server.on('error', (erro) => { console.error('Não foi possível iniciar o CRM:', erro.message); process.exitCode = 1; });
   server.listen(porta, '127.0.0.1', () => console.log(`CRM disponível em http://127.0.0.1:${porta}`));
 }
