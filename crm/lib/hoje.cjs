@@ -43,4 +43,4 @@ function tarefasDeHoje(leads, hoje) {
   return tarefas;
 }
 
-module.exports = { preencher, reais, linkWhatsapp, tarefasDeHoje };
+module.exports = { preencher, reais, linkWhatsapp, tarefasDeHoje, dataSP };
