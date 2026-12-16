@@ -8,4 +8,14 @@ function normalizePhone(raw) {
   return /^55[1-9]\d{9,10}$/.test(digits) ? digits : null;
 }
 
-module.exports = { normalizePhone };
+// Celular: 11 dígitos nacionais com 9 depois do DDD. Fixo: 10. O resto não é telefone de contato.
+function tipoDeTelefone(raw) {
+  const nacional = normalizePhone(raw)?.slice(2);
+  if (!nacional) return null;
+  if (nacional.length === 11) return nacional[2] === '9' ? 'celular' : null;
+  return /^[2-5]/.test(nacional.slice(2)) ? 'fixo' : null;
+}
+
+const linkDoWhatsapp = (raw) => (tipoDeTelefone(raw) === 'celular' ? `https://wa.me/${normalizePhone(raw)}` : null);
+
+module.exports = { normalizePhone, tipoDeTelefone, linkDoWhatsapp };

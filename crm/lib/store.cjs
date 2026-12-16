@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
-const { normalizePhone } = require('./phone.cjs');
+const { normalizePhone, tipoDeTelefone, linkDoWhatsapp } = require('./phone.cjs');
 const { STATUSES, MOTIVOS } = require('./status.cjs');
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -43,10 +43,14 @@ function instagramDe(site) {
   return null;
 }
 
+const inteiroOuNull = (valor) => (Number.isInteger(valor) && valor >= 0 ? valor : null);
+const notaOuNull = (valor) => (typeof valor === 'number' && valor >= 0 && valor <= 5 ? valor : null);
+
 function dadosDoLead(bruto, captura) {
   return {
     nome: texto(bruto.nome), telefone: texto(bruto.telefone), endereco: texto(bruto.endereco), site: texto(bruto.site),
     instagram: texto(bruto.instagram), linkMaps: texto(bruto.google_maps_url),
+    avaliacoes: inteiroOuNull(bruto.avaliacoes), nota: notaOuNull(bruto.nota),
     links: Array.isArray(bruto.links) ? bruto.links.filter(texto) : [],
     origem: texto(bruto.origem) ?? (captura.fonte === 'osm' ? 'OpenStreetMap' : 'Google Maps'),
     capturadoEm: texto(bruto.capturado_em) ?? captura.capturadoEm,
@@ -132,6 +136,9 @@ function createStore(dataDir, { precos }) {
           lead.ids.push(chave);
         }
         lead.fontes.add(captura.fonte);
+        // As capturas vêm da mais antiga para a mais nova: avaliação nova vale sobre a antiga.
+        const avaliacoes = inteiroOuNull(bruto.avaliacoes);
+        if (avaliacoes !== null) Object.assign(lead.dados, { avaliacoes, nota: notaOuNull(bruto.nota) });
         if (telefone && !mesmoTelefone.includes(lead)) porTelefone.set(telefone, [...mesmoTelefone, lead]);
       });
       const { id, fonte, consulta, capturadoEm } = captura;
@@ -145,6 +152,8 @@ function createStore(dataDir, { precos }) {
     const id = ids.find((item) => Object.hasOwn(registros, item)) ?? ids[0];
     const lead = { ...dados, ...novoRegistro(), ...registros[id], id };
     lead.instagram ||= instagramDe(lead.site);
+    lead.telefoneTipo = tipoDeTelefone(lead.telefone);
+    lead.whatsappLink = linkDoWhatsapp(lead.telefone);
     return lead;
   }
 

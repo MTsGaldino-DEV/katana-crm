@@ -181,3 +181,42 @@ test('status continua se uma captura mais antiga aparecer depois', async (t) => 
   assert.equal(leads[0].id, id);
   assert.equal(leads[0].status, 'abordado');
 });
+
+test('lead expõe nota, avaliações, tipo de telefone e link do WhatsApp', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-2026-12-01', [
+    doMaps('Com nota', 'aa', { avaliacoes: 312, nota: 4.8 }),
+    doMaps('Sem nota', 'bb', { telefone: '(33) 3271-0000' }),
+  ]);
+  const { leads } = await store.listLeads();
+  const com = leads.find((lead) => lead.nome === 'Com nota'), sem = leads.find((lead) => lead.nome === 'Sem nota');
+  assert.equal(com.avaliacoes, 312);
+  assert.equal(com.nota, 4.8);
+  assert.equal(com.telefoneTipo, 'celular');
+  assert.match(com.whatsappLink, /^https:\/\/wa\.me\/55/);
+  assert.equal(sem.avaliacoes, null);
+  assert.equal(sem.nota, null);
+  assert.equal(sem.telefoneTipo, 'fixo');
+  assert.equal(sem.whatsappLink, null);
+});
+
+test('captura mais nova com avaliações vale sobre a mais antiga sem elas', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-2026-12-01', [doMaps('Barbearia', 'aa')]);
+  await gravarMaps(capturas, 'google-maps-2026-12-05', [doMaps('Barbearia', 'aa', { avaliacoes: 40, nota: 4.2 })]);
+  const { leads } = await store.listLeads();
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].avaliacoes, 40);
+  assert.equal(leads[0].nota, 4.2);
+});
+
+test('avaliações e nota fora do possível viram null', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-2026-12-01', [
+    doMaps('A', 'aa', { avaliacoes: -3, nota: 9 }), doMaps('B', 'bb', { avaliacoes: 'muitas', nota: 'boa' }),
+  ]);
+  for (const lead of (await store.listLeads()).leads) {
+    assert.equal(lead.avaliacoes, null);
+    assert.equal(lead.nota, null);
+  }
+});
