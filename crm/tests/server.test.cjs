@@ -22,11 +22,17 @@ async function abrir(t, { capturarMaps, semente = true, ...extras } = {}) {
   }
   const server = createServer({ dataDir, capturarMaps, raiz: path.join(dataDir, 'raiz'), ...extras });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => {
+    // A conferência roda em segundo plano depois da captura: espera acabar antes de apagar a pasta.
+    for (let i = 0; i < 100; i++) {
+      const situacao = await fetch(`${base}/api/conferir`).then((r) => r.json()).catch(() => ({}));
+      if (situacao.status !== 'running') break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(dataDir, { recursive: true, force: true });
   });
-  const base = `http://127.0.0.1:${server.address().port}`;
   const json = async (url, opcoes) => {
     const resposta = await fetch(base + url, opcoes);
     return { status: resposta.status, corpo: await resposta.json().catch(() => null) };
@@ -504,4 +510,78 @@ test('página em revisão não vai ao ar com a publicação de outro lead', asyn
   assert.equal((await enviar('POST', `/api/leads/${id}/descartar-pagina`, {})).status, 200);
   const lead = (await json(`/api/leads/${id}`)).corpo.lead;
   assert.ok(!lead.publicUrl && !lead.previaCriada);
+});
+
+// ---- Conferência dos leads ----
+function conferenciaFalsa({ portao } = {}) {
+  const chamadas = [];
+  const conferencia = async (lead) => {
+    chamadas.push(lead.nome);
+    if (portao) await portao;
+    return {
+      conferidoEm: `2026-12-15T12:00:0${chamadas.length}.000Z`,
+      site: { estado: 'sem_site', url: null },
+      instagram: { estado: 'achado_no_site', url: 'https://www.instagram.com/achado/' },
+      whatsapp: { tipo: 'celular', link: 'https://wa.me/5533988398451' },
+    };
+  };
+  return { chamadas, conferencia };
+}
+const esperarConferencia = async (json) => {
+  for (let i = 0; i < 100; i++) {
+    const { corpo } = await json('/api/conferir');
+    if (corpo.status === 'completed' || corpo.status === 'failed') return corpo;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('A conferência não terminou.');
+};
+
+test('conferir um lead grava o resultado, preenche o Instagram vazio e não troca o que o dono editou', async (t) => {
+  const { chamadas, conferencia } = conferenciaFalsa();
+  const { json, enviar } = await abrir(t, { conferencia });
+  const [{ id }] = (await json('/api/leads')).corpo.leads;
+
+  const primeira = await enviar('POST', `/api/leads/${id}/conferir`, {});
+  assert.equal(primeira.status, 200);
+  assert.equal(primeira.corpo.lead.conferencia.instagram.estado, 'achado_no_site');
+  assert.equal(primeira.corpo.lead.instagram, 'https://www.instagram.com/achado/');
+
+  await enviar('PATCH', `/api/leads/${id}`, { dados: { instagram: 'https://www.instagram.com/meu.ig/', telefone: '(33) 91111-2222' } });
+  const segunda = (await enviar('POST', `/api/leads/${id}/conferir`, {})).corpo.lead;
+  assert.equal(segunda.instagram, 'https://www.instagram.com/meu.ig/');
+  assert.equal(segunda.telefone, '(33) 91111-2222');
+  assert.equal(segunda.conferencia.conferidoEm, '2026-12-15T12:00:02.000Z');
+  assert.equal(segunda.historico.filter((h) => h.tipo === 'conferencia').length, 2);
+  assert.equal(chamadas.length, 2);
+});
+
+test('conferir todos confere só quem ainda não foi conferido e recusa uma segunda rodada em andamento', async (t) => {
+  let liberar;
+  const portao = new Promise((resolve) => { liberar = resolve; });
+  const { chamadas, conferencia } = conferenciaFalsa({ portao });
+  const { json, enviar } = await abrir(t, { conferencia });
+
+  assert.equal((await enviar('POST', '/api/conferir', {})).status, 202);
+  assert.equal((await enviar('POST', '/api/conferir', {})).status, 409);
+  liberar();
+  const fim = await esperarConferencia(json);
+  assert.equal(fim.status, 'completed');
+  assert.equal(fim.total, 1);
+  assert.equal(fim.feitos, 1);
+
+  assert.equal((await enviar('POST', '/api/conferir', {})).status, 202);
+  assert.equal((await esperarConferencia(json)).total, 0);
+  assert.equal(chamadas.length, 1);
+});
+
+test('ao terminar uma captura, os leads novos são conferidos sozinhos', async (t) => {
+  const { chamadas, conferencia } = conferenciaFalsa();
+  const { json, enviar, esperarJob } = await abrir(t, {
+    conferencia, capturarMaps: async (consulta) => ({ consulta, leads: [doMaps('Barbearia Dois', 'dois')] }),
+  });
+  await enviar('POST', '/api/capturas', { fonte: 'maps', segmento: 'Barbearias', cidade: 'GV', limite: 5 });
+  await esperarJob(['completed']);
+  await esperarConferencia(json);
+  assert.ok(chamadas.includes('Barbearia Dois'));
+  assert.ok((await json('/api/leads')).corpo.leads.every((lead) => lead.conferencia));
 });

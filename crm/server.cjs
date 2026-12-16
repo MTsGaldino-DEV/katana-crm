@@ -7,6 +7,7 @@ const path = require('node:path');
 const { createWriteStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
+const { conferirLead } = require('./lib/conferencia.cjs');
 const { createStore } = require('./lib/store.cjs');
 const { createConfig } = require('./lib/config.cjs');
 const { tarefasDeHoje, dataSP, preencher, reais, linkWhatsapp, linkMensagem, followupDevido } = require('./lib/hoje.cjs');
@@ -42,7 +43,7 @@ const objeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const textoCurto = (v) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 100 && !/[\u0000-\u001f]/.test(v);
 
 function createServer({
-  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO, publicacao,
+  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO, publicacao, conferencia = conferirLead,
 } = {}) {
   const config = createConfig(dataDir);
   const store = createStore(dataDir, {
@@ -105,6 +106,33 @@ function createServer({
       if (!lead.telefone && telefone) registro.telefone = telefone;
       registro.historico.push({ em: analise.analisadoEm, tipo: 'analise', texto: 'Site analisado.' });
     });
+  }
+
+  // Conferência: abre o site do lead, procura o Instagram e confere o telefone. Só preenche o que falta.
+  async function conferirDoLead(id) {
+    const lead = await store.getLead(id);
+    const resultado = await conferencia(lead);
+    return store.update(id, (registro) => {
+      registro.conferencia = resultado;
+      if (!lead.instagram && resultado.instagram?.estado === 'achado_no_site') registro.instagram = resultado.instagram.url;
+      registro.historico.push({ em: resultado.conferidoEm, tipo: 'conferencia', texto: 'Lead conferido.' });
+    });
+  }
+
+  // Fila em segundo plano: um lead por vez; o erro de um não para os outros.
+  let rodada = { status: 'idle', feitos: 0, total: 0 };
+  async function conferirTodos() {
+    if (rodada.status === 'running') throw fail(409, 'A conferência já está rodando.');
+    const pendentes = (await store.listLeads()).leads.filter((lead) => !lead.conferencia);
+    rodada = { status: 'running', feitos: 0, total: pendentes.length };
+    (async () => {
+      for (const lead of pendentes) {
+        try { await conferirDoLead(lead.id); } catch (erro) { console.error(`Falha ao conferir ${lead.nome}:`, erro.message); }
+        rodada.feitos++;
+      }
+      rodada.status = 'completed';
+    })().catch(() => { rodada.status = 'failed'; });
+    return { ...rodada };
   }
 
   async function exigirLead(id) {
@@ -364,6 +392,7 @@ function createServer({
       if (!resultado?.leads?.length) throw new Error('Nenhum resultado encontrado para essa busca.');
       const { id: _ignorado, ...dados } = resultado;
       const captureId = await store.saveCapture({ ...dados, consulta: dados.consulta ?? consulta, fonte });
+      await conferirTodos().catch(() => {}); // ponytail: se já houver rodada, os novos esperam a próxima
       const parcial = Boolean(resultado.interrompida || resultado.falhas?.length);
       job = {
         ...job, status: parcial ? 'partial' : 'completed', stage: 'done', captureId, collected: resultado.leads.length,
@@ -471,6 +500,19 @@ function createServer({
       if (pathname === '/api/republicar') {
         if (method === 'GET') return enviar(200, fila.situacao(REPUBLICAR) ?? { estado: null });
         if (method === 'POST') { await lerCorpo(req, 64); await republicar(); return enviar(202, fila.situacao(REPUBLICAR)); }
+      }
+
+      if (pathname === '/api/conferir') {
+        if (method === 'GET') return enviar(200, rodada);
+        if (method === 'POST') { await lerCorpo(req, 64); return enviar(202, await conferirTodos()); }
+      }
+
+      const rotaConferir = pathname.match(/^\/api\/leads\/([^/]+)\/conferir$/);
+      if (rotaConferir && method === 'POST') {
+        const id = decodeURIComponent(rotaConferir[1]);
+        if (!ID_LEAD.test(id)) throw fail(404, 'Lead não encontrado.');
+        await lerCorpo(req, 64);
+        return enviar(200, { lead: await conferirDoLead(id) });
       }
 
       const rotaAnalise = pathname.match(/^\/api\/leads\/([^/]+)\/analisar$/);
