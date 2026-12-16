@@ -161,7 +161,7 @@ function createStore(dataDir, { precos }) {
     await fila;
     const registros = await lerRegistros();
     const { leads, warnings } = await juntar();
-    return { leads: leads.map((lead) => montar(lead, registros)), warnings };
+    return { leads: leads.map((lead) => montar(lead, registros)).filter((lead) => !lead.excluido), warnings };
   }
 
   async function getLead(id) {
@@ -187,6 +187,9 @@ function createStore(dataDir, { precos }) {
     fila = salvar.catch(() => {});
     return salvar;
   }
+
+  // ponytail: exclusão só esconde (excluido:true); a captura e os anexos ficam em disco, e recapturar não traz o lead de volta.
+  const excluir = (id) => update(id, (registro) => { registro.excluido = true; });
 
   const anotar = (registro, tipo, descricao, extra) =>
     registro.historico.push({ em: new Date().toISOString(), tipo, texto: descricao, ...extra });
@@ -249,7 +252,7 @@ function createStore(dataDir, { precos }) {
       const { captures, warnings } = await juntar();
       return { captures, warnings };
     },
-    saveCapture, listLeads, getLead, setStatus, patchLead, update,
+    saveCapture, listLeads, getLead, setStatus, patchLead, update, excluir,
   };
 }
 

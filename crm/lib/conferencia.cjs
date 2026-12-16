@@ -53,6 +53,28 @@ async function lerPagina(url, { buscar, resolver }) {
   return { estado: 'nao_respondeu' }; // redirecionamentos demais
 }
 
+// Perfil do Instagram a partir de um link (null para post, reel e páginas do sistema).
+function perfilDoInstagram(href) {
+  const usuario = /instagram\.com\/([A-Za-z0-9._]+)/i.exec(href)?.[1];
+  return usuario && usuario.length <= 30 && !NAO_PERFIL.has(usuario.toLowerCase()) ? `https://www.instagram.com/${usuario}/` : null;
+}
+
+// "Resultados da web" da ficha do Maps (texto do iframe): cada resultado começa em "https://www.instagram.com › usuario",
+// que o Google corta com "..." quando é longo. Só vale perfil: o resultado precisa citar "@usuario" (o texto inteiro, se cortado),
+// o que descarta posts (o código do post vem no lugar do usuário) e reels.
+function instagramNosResultadosDoMaps(texto) {
+  const achados = [...texto.matchAll(/instagram\.com\s*›\s*([A-Za-z0-9._]+)(…)?/gi)];
+  for (const [i, achado] of achados.entries()) {
+    const inicio = achado[1].replace(/\.+$/, '');
+    const cortado = inicio !== achado[1] || Boolean(achado[2]);
+    const bloco = texto.slice(achado.index, achados[i + 1]?.index);
+    const citado = new RegExp('@(' + inicio.replace(/\./g, '\\.') + (cortado ? '[A-Za-z0-9._]*' : '') + ')(?![A-Za-z0-9_])', 'i').exec(bloco)?.[1];
+    const perfil = citado && perfilDoInstagram(`instagram.com/${citado.replace(/\.+$/, '')}`);
+    if (perfil) return perfil;
+  }
+  return null;
+}
+
 // Primeiro link de perfil do Instagram no HTML: usuário de 1 a 30 caracteres que não seja página do sistema.
 function instagramNoHtml(html) {
   for (const [, usuario] of html.matchAll(/["'][^"'\s]*instagram\.com\/([A-Za-z0-9._]+)/gi)) {
@@ -79,4 +101,4 @@ async function conferirLead(lead, { buscar = fetch, resolver, agora = () => new 
   };
 }
 
-module.exports = { conferirLead };
+module.exports = { conferirLead, perfilDoInstagram, instagramNosResultadosDoMaps };

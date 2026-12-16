@@ -22,6 +22,15 @@ test('depois do dia 7 sugere perdido', () => {
   assert.deepEqual(tarefasDeHoje([apresentado({ followups: [2, 5, 7] })], hoje(7)), []);
 });
 
+test('quem respondeu passa na frente e não recebe follow-up', () => {
+  const respondeu = apresentado({ respondeuEm: dias(1) });
+  assert.deepEqual(tarefasDeHoje([respondeu], hoje(2)), [{ leadId: 'a', nome: 'Zé', acao: 'Responder no WhatsApp' }]);
+  assert.deepEqual(tarefasDeHoje([respondeu], hoje(9)), [{ leadId: 'a', nome: 'Zé', acao: 'Responder no WhatsApp' }]); // nem "perdido por falta de resposta"
+  const abordado = { id: 'b', nome: 'Bia', status: 'abordado', respondeuEm: dias(0) };
+  assert.deepEqual(tarefasDeHoje([{ id: 'e', nome: 'E', status: 'enviar' }, abordado], hoje(0)).map((t) => t.acao), ['Responder no WhatsApp', 'Enviar a abertura']);
+  assert.deepEqual(tarefasDeHoje([{ ...abordado, respondeuEm: null }], hoje(0)), []);
+});
+
 test('o dia vem do fuso de São Paulo', () => {
   const tarde = apresentado({ apresentadoEm: '2026-12-10T02:00:00Z' }); // 9/12 23h em São Paulo
   assert.equal(tarefasDeHoje([tarde], '2026-12-11')[0].acao, 'Follow-up do dia 2');

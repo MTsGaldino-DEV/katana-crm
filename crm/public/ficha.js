@@ -169,7 +169,11 @@ function renderFicha(lead) {
   const topo = el('div', 'row entre'), fechar = el('button', 'btn', 'Fechar'), nome = el('h2', '', lead.nome ?? 'Sem nome');
   nome.id = 'f-nome';
   fechar.onclick = () => ficha.close();
-  topo.append(nome, fechar);
+  const excluir = el('button', 'btn', 'Excluir');
+  excluir.onclick = async () => { if (await excluirLead(lead)) ficha.close(); };
+  const botoes = el('div');
+  botoes.append(excluir, ' ', fechar);
+  topo.append(nome, botoes);
 
   const faixa = el('div', 'aviso');
   faixa.id = 'f-aviso';

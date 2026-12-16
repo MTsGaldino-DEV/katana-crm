@@ -8,6 +8,7 @@ const { createWriteStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const { conferirLead } = require('./lib/conferencia.cjs');
+const { perfilGoogleDir, contasGoogle, atualizarContasGoogle } = require('./lib/google.cjs');
 const { createStore } = require('./lib/store.cjs');
 const { createConfig } = require('./lib/config.cjs');
 const { tarefasDeHoje, dataSP, preencher, reais, linkWhatsapp, linkMensagem, followupDevido } = require('./lib/hoje.cjs');
@@ -15,6 +16,8 @@ const { STATUSES, MOTIVOS } = require('./lib/status.cjs');
 const { createQueue } = require('./lib/queue.cjs');
 const { createCreator } = require('./lib/creator.cjs');
 const { createInstagram, handleDe } = require('./lib/instagram.cjs');
+const { createWhatsapp, chaveDoTelefone } = require('./lib/whatsapp.cjs');
+const { tipoDeTelefone } = require('./lib/phone.cjs');
 const site = require('./lib/site.cjs');
 
 const CSP = "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; " +
@@ -43,7 +46,7 @@ const objeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const textoCurto = (v) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 100 && !/[\u0000-\u001f]/.test(v);
 
 function createServer({
-  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO, publicacao, conferencia = conferirLead,
+  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO, publicacao, conferencia = conferirLead, whatsapp,
 } = {}) {
   const config = createConfig(dataDir);
   const store = createStore(dataDir, {
@@ -51,12 +54,13 @@ function createServer({
   });
   // O Playwright só é carregado quando uma captura real é pedida.
   capturarMaps ??= (consulta, opcoes) => require('./scripts/capture-google-maps.cjs').captureLeads(consulta, {
-    ...opcoes, keepBrowserOpen: false, outputDir: path.join(dataDir, 'maps-bruto'),
+    ...opcoes, keepBrowserOpen: false, outputDir: path.join(dataDir, 'maps-bruto'), perfilDir: perfilGoogleDir(),
   });
   let job = { status: 'idle', stage: '', found: 0, collected: 0, total: 0 };
 
   // Criação do biolink: fila única, o Claude em segundo plano e a sessão do Instagram do dono.
   instagram ??= createInstagram({ dir: path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'prospec-crm', 'instagram') });
+  whatsapp ??= createWhatsapp({ dir: path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'prospec-crm', 'whatsapp') });
   const dirAnexos = path.join(dataDir, 'anexos');
   criador = typeof criador === 'function' ? criador({ store, raiz }) : criador ?? createCreator({ raiz, store, instagram, anexosDir: dirAnexos });
   const fila = createQueue(dataDir, {
@@ -326,6 +330,7 @@ function createServer({
     return {
       tipo, texto, whatsapp: linkMensagem(lead.telefone, texto), instagram: handle ? `https://ig.me/m/${handle}` : null,
       precisaRenovar: tipo === 'apresentacao' && lead.previaCriada !== hoje,
+      whatsappAutomatico: whatsapp.estado().estado === 'conectado' && tipoDeTelefone(lead.telefone) === 'celular',
       acao: tarefasDeHoje([lead], hoje)[0]?.acao ?? null,
     };
   }
@@ -337,14 +342,17 @@ function createServer({
   }
 
   // O dono mandou a mensagem por conta própria: o sistema só anota e anda com o status.
-  async function registrarEnvio(id, corpo) {
+  // `mandar` é o envio pelo próprio sistema (WhatsApp conectado): só vai depois de todas as conferências e só se der certo é anotado.
+  async function registrarEnvio(id, corpo, mandar) {
     if (!objeto(corpo) || Object.keys(corpo).some((c) => !['tipo', 'canal'].includes(c))) throw fail(400, 'Pedido inválido.');
     if (!['instagram', 'whatsapp'].includes(corpo.canal)) throw fail(400, 'Informe o canal: instagram ou whatsapp.');
     const lead = await exigirLead(id);
     const vez = await mensagemDoLead(id);
     if (corpo.tipo !== vez.tipo) throw fail(409, 'Esta não é a mensagem da vez. Atualize a ficha.');
     if (vez.precisaRenovar) throw fail(409, 'Renove e publique a prévia antes de mandar a apresentação.');
+    await mandar?.(lead, vez);
     await store.update(id, (registro) => {
+      registro.respondeuEm = null; // a resposta pendente foi atendida
       registro.historico.push({ em: new Date().toISOString(), tipo: 'envio', texto: `Mensagem (${vez.tipo}) enviada por ${corpo.canal}.`, canal: corpo.canal, mensagem: vez.texto });
       if (vez.tipo.startsWith('follow')) registro.followups = [...registro.followups, Number(vez.tipo.slice(6))];
     });
@@ -352,8 +360,40 @@ function createServer({
     if (proximo) await store.setStatus(id, proximo);
   }
 
+  // Envia a mensagem da vez pelo WhatsApp conectado e anota como o "Enviei" do dono.
+  async function enviarPeloWhatsapp(id, corpo) {
+    if (!objeto(corpo) || Object.keys(corpo).some((c) => c !== 'tipo')) throw fail(400, 'Pedido inválido.');
+    await registrarEnvio(id, { tipo: corpo.tipo, canal: 'whatsapp' }, (lead, vez) => {
+      if (tipoDeTelefone(lead.telefone) !== 'celular') throw fail(400, 'Este lead não tem celular para o WhatsApp.');
+      return whatsapp.enviar(lead.telefone, vez.texto);
+    });
+  }
+
+  // Mensagem que chegou no WhatsApp conectado. O lead é achado pelo telefone; o texto é só dado e vai ao histórico.
+  // Resposta do lead marca "respondeu"; mensagem do próprio dono (pelo celular) tira a marca.
+  whatsapp.aoReceber(async ({ telefone, texto, daMim, em }) => {
+    const chave = chaveDoTelefone(telefone);
+    const lead = chave && (await store.listLeads()).leads.find((l) => chaveDoTelefone(l.telefone) === chave);
+    if (!lead) return;
+    const limpo = texto.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim().slice(0, 1000);
+    await store.update(lead.id, (registro) => {
+      registro.respondeuEm = daMim ? null : em;
+      if (!daMim) registro.historico.push({ em, tipo: 'resposta', texto: `Respondeu pelo WhatsApp: ${limpo}`, canal: 'whatsapp' });
+    });
+  });
+
+  let identificando = false;
   async function estadoDasIntegracoes() {
-    return { instagram: { ...(await instagram.estado()), conectando: conexao.conectando, ...(conexao.erro ? { erro: conexao.erro } : {}) } };
+    const ig = await instagram.estado();
+    if (ig.conectado && !ig.usuario && !identificando && !conexao.conectando) {
+      identificando = true;
+      instagram.identificar().catch(() => {}).finally(() => { identificando = false; });
+    }
+    return {
+      instagram: { ...ig, identificando, conectando: conexao.conectando, ...(conexao.erro ? { erro: conexao.erro } : {}) },
+      google: await contasGoogle(),
+      whatsapp: whatsapp.estado(),
+    };
   }
 
   function conectarInstagram() {
@@ -468,10 +508,22 @@ function createServer({
       }
 
       if (method === 'GET' && pathname === '/api/integracoes') return enviar(200, await estadoDasIntegracoes());
+      if (method === 'POST' && pathname === '/api/integracoes/google/atualizar') {
+        await lerCorpo(req, 64);
+        await atualizarContasGoogle(require('playwright').chromium);
+        return enviar(200, await estadoDasIntegracoes());
+      }
       if (method === 'POST' && pathname === '/api/integracoes/instagram/conectar') {
         await lerCorpo(req, 64);
         conectarInstagram();
         return enviar(202, await estadoDasIntegracoes());
+      }
+
+      if (method === 'POST' && /^\/api\/integracoes\/whatsapp\/(conectar|desconectar)$/.test(pathname)) {
+        await lerCorpo(req, 64);
+        if (pathname.endsWith('/conectar')) whatsapp.conectar();
+        else await whatsapp.desconectar();
+        return enviar(202, whatsapp.estado());
       }
 
       const rotaAnexo = pathname.match(/^\/api\/leads\/([^/]+)\/anexos(?:\/([^/]+))?$/);
@@ -499,10 +551,14 @@ function createServer({
         }
       }
 
-      const rotaMensagem = pathname.match(/^\/api\/leads\/([^/]+)\/(mensagem|enviei)$/);
+      const rotaMensagem = pathname.match(/^\/api\/leads\/([^/]+)\/(mensagem|enviei|enviar-whatsapp)$/);
       if (rotaMensagem) {
         const id = decodeURIComponent(rotaMensagem[1]);
         if (method === 'GET' && rotaMensagem[2] === 'mensagem') return enviar(200, await mensagemDoLead(id));
+        if (method === 'POST' && rotaMensagem[2] === 'enviar-whatsapp') {
+          await enviarPeloWhatsapp(id, await lerCorpo(req, LIMITE_CORPO));
+          return enviar(200, { lead: await store.getLead(id) });
+        }
         if (method === 'POST' && rotaMensagem[2] === 'enviei') {
           await registrarEnvio(id, await lerCorpo(req, LIMITE_CORPO));
           return enviar(200, { lead: await store.getLead(id) });
@@ -536,10 +592,11 @@ function createServer({
       }
 
       const rotaLead = pathname.match(/^\/api\/leads\/([^/]+)$/);
-      if (rotaLead && ['GET', 'PATCH'].includes(method)) {
+      if (rotaLead && ['GET', 'PATCH', 'DELETE'].includes(method)) {
         const id = decodeURIComponent(rotaLead[1]);
         if (!ID_LEAD.test(id)) throw fail(404, 'Lead não encontrado.');
         if (method === 'GET') return enviar(200, { lead: await store.getLead(id) });
+        if (method === 'DELETE') { await store.excluir(id); return enviar(200, { ok: true }); }
         return enviar(200, { lead: await alterarLead(id, await lerCorpo(req, LIMITE_CORPO)) });
       }
 
@@ -579,6 +636,7 @@ function createServer({
     await new Promise((ok, erro) => { previas.once('error', erro); previas.listen(PORTA_PREVIAS, '127.0.0.1', ok); });
     server.on('close', () => previas.close());
   };
+  server.whatsapp = whatsapp;
   return server;
 }
 
@@ -587,9 +645,10 @@ if (require.main === module) {
   const porta = Number(process.env.PORT || 3200);
   if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error('PORT inválida.');
   const server = createServer({ osm: require('./lib/osm.cjs').createOsm() });
-  server.on('error', (erro) => { console.error('Não foi possível iniciar o Órion:', erro.message); process.exitCode = 1; });
+  server.on('error', (erro) => { console.error('Não foi possível iniciar o Katana:', erro.message); process.exitCode = 1; });
   server.listen(porta, '127.0.0.1', () => {
-    console.log(`Órion disponível em http://127.0.0.1:${porta}`);
+    console.log(`Katana disponível em http://127.0.0.1:${porta}`);
     server.iniciarCriacao().catch((erro) => console.error('Criação do biolink indisponível:', erro.message));
+    server.whatsapp.retomar().catch((erro) => console.error('WhatsApp indisponível:', erro.message));
   });
 }

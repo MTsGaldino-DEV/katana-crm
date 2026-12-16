@@ -99,6 +99,18 @@ function createInstagram({ dir, chromium } = {}) {
   const abrir = (headless) => (chromium ?? require('playwright').chromium).launchPersistentContext(dir, { headless, viewport: null });
   const temSessao = async (context) => (await context.cookies('https://www.instagram.com')).some((c) => c.name === 'sessionid');
 
+  // @ da conta logada: a página de editar perfil só traz o usuário de quem está logado.
+  const usuarioLogado = async (context) => {
+    const page = context.pages()[0] ?? await context.newPage();
+    await page.goto('https://www.instagram.com/accounts/edit/', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(5000);
+    return /"username":"([A-Za-z0-9._]{1,30})"/.exec(await page.content())?.[1] ?? null;
+  };
+  const gravarMarcador = async (extra) => {
+    const atual = await fs.readFile(marcador, 'utf8').then(JSON.parse, () => ({}));
+    await fs.writeFile(marcador, JSON.stringify({ ...atual, ...extra }));
+  };
+
   async function usar(tarefa) {
     if (ocupado) throw fail(409, 'A janela do Instagram já está em uso. Termine o que está aberto e tente de novo.');
     ocupado = true;
@@ -119,7 +131,20 @@ function createInstagram({ dir, chromium } = {}) {
           await page.waitForTimeout(2000);
         }
         await fs.writeFile(marcador, JSON.stringify({ conectadoEm: new Date().toISOString() }));
+        await gravarMarcador({ usuario: await usuarioLogado(context).catch(() => null) });
         return { conectado: true };
+      } finally { await context.close(); }
+    }),
+
+    // Conexões feitas antes de guardarmos o @: abre a sessão sem janela e descobre quem está logado.
+    identificar: () => usar(async () => {
+      await fs.mkdir(dir, { recursive: true });
+      const context = await abrir(true);
+      try {
+        if (!(await temSessao(context))) return null;
+        const usuario = await usuarioLogado(context);
+        if (usuario) await gravarMarcador({ usuario });
+        return usuario;
       } finally { await context.close(); }
     }),
 

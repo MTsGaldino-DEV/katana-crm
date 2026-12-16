@@ -3,22 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Órion</title>
-<link rel="icon" type="image/png" href="/favicon.png">
+<title>Katana</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <aside>
   <div class="topo-lateral">
-    <div class="marca"><span class="logo">Ó</span><span class="rotulo">RION</span></div>
+    <div class="marca"><img class="logo-k" src="/logo-k.svg" alt=""><span class="rotulo">KATANA</span></div>
     <button id="menu-recolher" aria-label="Recolher menu" title="Recolher menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
   </div>
   <nav>
     <p class="grupo">Menu</p>
     <button data-t="inicio" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Início</span></button>
     <button data-t="captura"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Captura de leads</span></button>
-    <button data-t="leads"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.2.6 3.5 2.4 3.5 5"/></svg><span>Leads</span></button>
-    <p class="grupo">Sistema</p>
+    <button data-t="leads"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.2.6 3.5 2.4 3.5 5"/></svg><span>Leads</span></button>    <p class="grupo">Sistema</p>
     <button data-t="config"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8M20 6h0M4 12h2M14 12h6M4 18h10M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span>Configurações</span></button>
   </nav>
   <div class="rodape-lateral">
@@ -102,7 +101,8 @@
 
     <div data-aba="integra">
       <div class="panel item"><div><h3>Instagram</h3><span class="muted">Login em uma janela separada. O sistema não vê a senha.</span><br><span id="ig-estado" class="muted" role="status">Verificando…</span></div><button class="btn red" id="ig-conectar">Conectar</button></div>
-      <div class="panel item"><div><h3>WhatsApp</h3><span class="muted">Conexão por QR Code.</span></div><span class="muted">Em breve</span></div>
+      <div class="panel item"><div><h3>Google</h3><span class="muted">Contas logadas no Chrome do Maps (ficha completa). Para entrar em outra, rode entrar-google.cmd.</span><ul id="google-contas" class="muted"></ul><span id="google-estado" class="muted" role="status">Verificando…</span></div><button class="btn" id="google-atualizar">Atualizar contas</button></div>
+      <div class="panel item"><div><h3>WhatsApp</h3><span class="muted">Leia o QR Code em Aparelhos conectados, no celular. Use um número só do trabalho: mensagem para quem não te conhece pode levar ao banimento.</span><br><span id="wa-estado" class="muted" role="status">Verificando…</span><br><img id="wa-qr" alt="QR Code para conectar o WhatsApp" width="280" height="280" hidden></div><div class="acoes"><button class="btn red" id="wa-conectar">Conectar</button><button class="btn" id="wa-desconectar" hidden>Desconectar</button></div></div>
     </div>
 
     <div data-aba="precos" hidden>

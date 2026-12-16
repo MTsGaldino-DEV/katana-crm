@@ -82,6 +82,9 @@ function pintarLista(daLista, acaoDe) {
     linha.dataset.id = lead.id;
     pill.append(el('span', 'pill', rotuloStatus(lead.status)));
     acao.append(el('span', acaoDe.has(lead.id) ? '' : 'muted', acaoDe.get(lead.id) ?? 'Aguardar'), el('button', 'btn', 'Abrir'));
+    const excluir = el('button', 'btn', 'Excluir');
+    excluir.onclick = (e) => { e.stopPropagation(); excluirLead(lead); };
+    acao.append(' ', excluir);
     linha.append(celulaNome(lead), celulaAvaliacoes(lead), celulaWhatsapp(lead), celulaSite(lead), celulaInstagram(lead), pill, acao);
     linha.onclick = (e) => { if (!e.target.closest('a')) abrirFicha(lead.id); };
     return linha;
@@ -93,28 +96,37 @@ function pintarLista(daLista, acaoDe) {
   $('#lista').replaceChildren(...(daLista.length ? [tabela] : [el('p', 'muted', leads.length ? 'Nenhum lead com esses filtros.' : 'Nenhum lead ainda.')]));
 }
 
+function cartaoKanban(lead, acaoDe) {
+  const cartao = el('button', 'lead'), nome = el('div', 'lead-nome'), marcas = el('div', 'marcas');
+  nome.append(el('span', 'avatar', (lead.nome ?? '?').trim().charAt(0).toUpperCase()), el('b', '', lead.nome ?? 'Sem nome'));
+  if (lead.avaliacoes !== null) marcas.append(el('span', 'nota', `${lead.nota === null ? '' : lead.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 }) + ' · '}${lead.avaliacoes} aval.`));
+  if (lead.respondeuEm) marcas.append(el('span', 'nota', 'Respondeu'));
+  if (lead.telefoneTipo === 'celular') marcas.append(el('span', '', 'WhatsApp'));
+  if (lead.site) marcas.append(el('span', '', 'Site'));
+  if (lead.instagram) marcas.append(el('span', '', 'Instagram'));
+  cartao.append(nome, el('small', '', lead.endereco ?? ''), marcas);
+  if (acaoDe.has(lead.id)) cartao.append(el('em', 'proxima', acaoDe.get(lead.id)));
+  cartao.draggable = true;
+  cartao.onclick = () => abrirFicha(lead.id);
+  cartao.ondragstart = (e) => { arrastado = lead.id; e.dataTransfer.setData('text/plain', lead.id); };
+  return cartao;
+}
+
 function pintarLeads() {
-  const colunas = estado.statuses.filter((s) => !fase || s.fase === fase);
-  $('#kanban').replaceChildren(...colunas.map((status) => {
+  // Contadores das abas, lista e kanban respeitam a busca e as pílulas.
+  const filtrados = leads.filter(passaFiltros);
+  const acaoDe = new Map(resumo.hoje.filter((t) => t.leadId).map((t) => [t.leadId, t.acao]));
+  $('#kanban').replaceChildren(...estado.statuses.filter((s) => !fase || s.fase === fase).map((status) => {
     const coluna = el('div', `col ${status.fase}`), cabecalho = el('header', '', status.label);
-    const doStatus = leads.filter((l) => l.status === status.id);
+    const doStatus = filtrados.filter((l) => l.status === status.id).sort(comparar);
     coluna.dataset.s = status.id;
     cabecalho.append(el('span', '', String(doStatus.length)));
-    coluna.append(cabecalho, ...doStatus.map((lead) => {
-      const cartao = el('button', 'lead');
-      cartao.draggable = true;
-      cartao.append(el('b', '', lead.nome ?? 'Sem nome'), el('span', '', lead.endereco ?? ''));
-      cartao.onclick = () => abrirFicha(lead.id);
-      cartao.ondragstart = (e) => { arrastado = lead.id; e.dataTransfer.setData('text/plain', lead.id); };
-      return cartao;
-    }));
+    coluna.append(cabecalho, ...doStatus.map((lead) => cartaoKanban(lead, acaoDe)));
     return coluna;
   }));
 
-  // Os contadores das abas respeitam a busca e as pílulas.
-  const filtrados = leads.filter(passaFiltros);
   $$('#fase button').forEach((b) => { b.querySelector('.n').textContent = String(filtrados.filter((l) => !b.dataset.f || faseDe(l) === b.dataset.f).length); });
-  pintarLista(filtrados.filter((l) => !fase || faseDe(l) === fase), new Map(resumo.hoje.filter((t) => t.leadId).map((t) => [t.leadId, t.acao])));
+  pintarLista(filtrados.filter((l) => !fase || faseDe(l) === fase), acaoDe);
 
   $('#kanban').hidden = modo !== 'kanban';
   $('#lista').hidden = modo !== 'lista';
@@ -136,6 +148,7 @@ async function soltarEm(leadId, statusId) {
 const marcar = (grupo, botao) => $$(grupo).forEach((b) => b.setAttribute('aria-pressed', String(b === botao)));
 $$('#fase button').forEach((b) => { b.onclick = () => { fase = b.dataset.f; marcar('#fase button', b); pintarLeads(); }; });
 $$('#modo button').forEach((b) => { b.onclick = () => { modo = b.dataset.m; marcar('#modo button', b); pintarLeads(); }; });
+
 $('#busca').oninput = (e) => { filtros.busca = e.target.value.trim().toLowerCase(); pintarLeads(); };
 $$('button[data-filtro]').forEach((b) => {
   b.onclick = () => {

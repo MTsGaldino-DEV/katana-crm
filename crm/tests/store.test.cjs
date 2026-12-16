@@ -220,3 +220,13 @@ test('avaliações e nota fora do possível viram null', async (t) => {
     assert.equal(lead.nota, null);
   }
 });
+
+test('excluir esconde o lead, mesmo depois de capturar de novo', async (t) => {
+  const { capturas, store } = await novaLoja(t);
+  await gravarMaps(capturas, 'google-maps-2026-12-01', [doMaps('A', 'aa', { telefone: null }), doMaps('B', 'bb', { telefone: null })]);
+  const [a] = (await store.listLeads()).leads;
+  await store.excluir(a.id);
+  await gravarMaps(capturas, 'google-maps-2026-12-02', [doMaps('A', 'aa', { telefone: null })]);
+  assert.deepEqual((await store.listLeads()).leads.map((l) => l.nome), ['B']);
+  await assert.rejects(store.getLead(a.id), { status: 404 });
+});

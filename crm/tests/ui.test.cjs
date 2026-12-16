@@ -1,4 +1,4 @@
-// Telas do Órion no Chromium sem janela, contra o servidor real em porta 0 e pasta temporária.
+// Telas do Katana no Chromium sem janela, contra o servidor real em porta 0 e pasta temporária.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -267,7 +267,8 @@ test('preço salvo continua depois de recarregar', async (t) => {
 test('configurações: valor inválido é recusado e mensagens são salvas', async (t) => {
   const { page, erros, base } = await abrirUi(t, []);
   await page.click('aside button[data-t=config]');
-  assert.equal(await page.locator('[data-aba=integra]').getByText('Em breve').count(), 1);
+  await page.locator('#wa-estado', { hasText: 'Não conectado.' }).waitFor(); // WhatsApp sem sessão: só o botão Conectar
+  assert.deepEqual([await page.locator('#wa-conectar').isVisible(), await page.locator('#wa-desconectar').isVisible(), await page.locator('#wa-qr').isVisible()], [true, false, false]);
   await page.click('#abas button[data-a=precos]');
   await page.fill('#cfg-entrada', 'abc');
   await page.click('[data-aba=precos] button:has-text("Salvar")');
@@ -472,6 +473,15 @@ test('clicar na linha abre a ficha e o Kanban continua disponível', async (t) =
   await page.click('#modo button[data-m=kanban]');
   assert.equal(await page.locator('#kanban .col').first().isVisible(), true);
   assert.equal(await page.locator('#lista').isHidden(), true);
+  assert.deepEqual(erros, []);
+});
+
+test('kanban: o cartão mostra os sinais e a busca filtra', async (t) => {
+  const { page, erros } = await abrirUi(t, [doMaps('Alfa A', 'a', { telefone: '(33) 98100-0001' }), doMaps('Bravo B', 'b')]);
+  await irParaKanban(page);
+  assert.match(await cartoes(page, 'avaliar').filter({ hasText: 'Alfa A' }).textContent(), /WhatsApp/);
+  await page.fill('#busca', 'bravo');
+  assert.equal(await cartoes(page, 'avaliar').count(), 1);
   assert.deepEqual(erros, []);
 });
 

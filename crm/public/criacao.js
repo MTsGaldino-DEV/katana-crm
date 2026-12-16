@@ -10,7 +10,7 @@ const campoTexto = (valor, maxlength = 300) => Object.assign(el('input'), { valu
 async function enviarAnexo(lead, arquivo) {
   let resposta;
   try { resposta = await fetch(`/api/leads/${lead.id}/anexos/${encodeURIComponent(arquivo.name)}`, { method: 'PUT', body: arquivo }); }
-  catch { throw new Error('Não foi possível falar com o Órion. Confira se ele está aberto.'); }
+  catch { throw new Error('Não foi possível falar com o Katana. Confira se ele está aberto.'); }
   const dados = await resposta.json().catch(() => null);
   if (!resposta.ok) throw new Error(`${arquivo.name}: ${dados?.error || 'não foi possível enviar.'}`);
   return dados.anexos;
@@ -189,12 +189,13 @@ function acompanharPublicacao(lead, texto, botoes) {
 }
 
 // Envio e acompanhamento: a mensagem da vez, os links para mandar e o "Enviei" de cada canal.
-// O sistema nunca manda nada; o dono cola e envia no Instagram ou no WhatsApp.
+// No Instagram o dono cola e envia. No WhatsApp também, a menos que ele conecte o número em Configurações: aí o botão envia.
 const CANAIS = { instagram: 'Instagram', whatsapp: 'WhatsApp' };
 function acaoDeEnvio(lead, container) {
   const bloco = el('div');
   container.append(bloco);
   api(`/api/leads/${lead.id}/mensagem`).then((m) => {
+    if (lead.respondeuEm) bloco.append(el('p', '', `Respondeu no WhatsApp em ${new Date(lead.respondeuEm).toLocaleString('pt-BR')}. Veja o histórico abaixo.`));
     if (m.acao) bloco.append(el('p', 'muted', `Próxima ação: ${m.acao}`));
     const botoes = el('div', 'row'), estado = el('p', 'muted');
     if (m.precisaRenovar) { // a prévia expira em 7 dias: renova e publica antes de liberar o texto
@@ -226,6 +227,16 @@ function acaoDeEnvio(lead, container) {
         catch (e) { aviso(e.message); }
       };
       enviei.append(feito);
+    }
+    if (m.whatsappAutomatico) { // WhatsApp conectado em Configurações: o sistema manda e já anota
+      const mandar = el('button', 'btn red', 'Enviar pelo WhatsApp conectado');
+      mandar.onclick = async () => {
+        aviso('');
+        mandar.disabled = true;
+        try { await api(`/api/leads/${lead.id}/enviar-whatsapp`, { method: 'POST', body: { tipo: m.tipo } }); await recarregarFicha(lead); }
+        catch (e) { aviso(e.message); mandar.disabled = false; }
+      };
+      enviei.prepend(mandar);
     }
     bloco.append(texto, links, enviei);
   }, (e) => bloco.append(el('p', 'muted', e.message)));

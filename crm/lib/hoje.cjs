@@ -23,14 +23,14 @@ const ORDEM = ['aceitou', 'preco', 'apresentado', 'enviar', 'revisar', 'criar'];
 
 // Dia do follow-up a mandar hoje (2, 5 ou 7) ou null; passados 7 dias não há mais o que mandar.
 function followupDevido(lead, hoje) {
-  if (!lead.apresentadoEm) return null;
+  if (!lead.apresentadoEm || lead.respondeuEm) return null; // quem respondeu não recebe follow-up
   const dias = diasEntre(dataSP(lead.apresentadoEm), hoje);
   if (dias > 7) return null;
   return [2, 5, 7].filter((dia) => dias >= dia && !(lead.followups ?? []).includes(dia)).pop() ?? null;
 }
 
 function acaoApresentado(lead, hoje) {
-  if (!lead.apresentadoEm) return null;
+  if (!lead.apresentadoEm || lead.respondeuEm) return null;
   if (diasEntre(dataSP(lead.apresentadoEm), hoje) > 7) return 'Marcar como perdido (sem resposta)';
   const dia = followupDevido(lead, hoje);
   return dia ? `Follow-up do dia ${dia}` : null;
@@ -43,7 +43,9 @@ function linkMensagem(telefone, texto) {
 }
 
 function tarefasDeHoje(leads, hoje) {
-  const tarefas = [];
+  // Quem respondeu no WhatsApp passa na frente. Em Preço e Aceitou a ação já é responder.
+  const tarefas = leads.filter((l) => l.respondeuEm && ['abordado', 'apresentado'].includes(l.status))
+    .map((l) => ({ leadId: l.id, nome: l.nome, acao: 'Responder no WhatsApp' }));
   for (const status of ORDEM) {
     for (const lead of leads.filter((item) => item.status === status)) {
       const acao = status === 'apresentado' ? acaoApresentado(lead, hoje) : ACAO_FIXA[status];

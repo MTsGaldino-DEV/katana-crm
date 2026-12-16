@@ -269,7 +269,7 @@ test('integrações: estado do Instagram e conexão em segundo plano', async (t)
   let abriu = 0;
   const instagram = { estado: async () => ({ conectado: false }), conectar: async () => { abriu++; await new Promise((ok) => setTimeout(ok, 30)); } };
   const { json, enviar } = await abrir(t, { instagram });
-  assert.deepEqual((await json('/api/integracoes')).corpo.instagram, { conectado: false, conectando: false });
+  assert.deepEqual((await json('/api/integracoes')).corpo.instagram, { conectado: false, identificando: false, conectando: false });
   assert.equal((await enviar('POST', '/api/integracoes/instagram/conectar', {})).status, 202);
   assert.equal((await enviar('POST', '/api/integracoes/instagram/conectar', {})).status, 409);
   assert.equal((await json('/api/integracoes')).corpo.instagram.conectando, true);
@@ -280,7 +280,7 @@ test('integrações: estado do Instagram e conexão em segundo plano', async (t)
 
 // Publicação: criador falso que entrega a página pronta e `publicacao` que só anota o que o servidor pede.
 const CONFIG_HOSPEDAGEM = { instagram: '@meuarroba', projetoPages: 'previas-barbearia', enderecoPublicado: 'https://previas.pages.dev/' };
-async function abrirPublicacao(t, { falhaNoEnvio = false, problemas = {} } = {}) {
+async function abrirPublicacao(t, { falhaNoEnvio = false, problemas = {}, whatsapp } = {}) {
   const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-pub-'));
   t.after(() => fs.rm(raiz, { recursive: true, force: true }));
   await fs.mkdir(path.join(raiz, 'out'));
@@ -301,7 +301,7 @@ async function abrirPublicacao(t, { falhaNoEnvio = false, problemas = {} } = {})
     conferirSaida: async (...a) => { await anota('conferirSaida')(...a); return problemas.conferirSaida ?? []; },
     compilar: anota('compilar'), podar: anota('podar'), publicar: anota('publicar', { falha: falhaNoEnvio }),
   };
-  const app = await abrir(t, { criador, publicacao, raiz });
+  const app = await abrir(t, { criador, publicacao, raiz, whatsapp });
   const id = await leadAprovado(app.json, app.enviar);
   const esperar = async () => {
     for (let i = 0; i < 100; i++) {
@@ -369,8 +369,8 @@ test('republicar tira do ar quem saiu da lista e não renova ninguém', async (t
 });
 
 // Envio e acompanhamento: lead já publicado (Enviar prospecção) com as mensagens padrão.
-async function abrirEnvio(t) {
-  const app = await abrirPublicacao(t);
+async function abrirEnvio(t, whatsapp) {
+  const app = await abrirPublicacao(t, { whatsapp });
   await app.enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
   await app.enviar('POST', `/api/leads/${app.id}/publicar`, {});
   await app.esperar();
@@ -415,6 +415,81 @@ test('Enviei registra canal e data e muda o status', async (t) => {
   assert.equal(atual.status, 'apresentado');
   assert.deepEqual(atual.followups, [2]);
   assert.equal((await mensagem()).status, 400); // o do dia 2 já foi
+});
+
+// WhatsApp conectado: o envio e a leitura das respostas passam pelo objeto injetado (nenhum Baileys nos testes).
+function falsoWhatsapp({ conectado = true, erroNoEnvio = null } = {}) {
+  const enviados = [], chamadas = [];
+  let ouvinte;
+  return {
+    enviados, chamadas, receber: (mensagem) => ouvinte(mensagem),
+    estado: () => ({ estado: conectado ? 'conectado' : 'desconectado' }),
+    async desconectar() { chamadas.push('desconectar'); }, async retomar() {},
+    aoReceber: (f) => { ouvinte = f; },
+    conectar() { chamadas.push('conectar'); },
+    async enviar(telefone, texto) { if (erroNoEnvio) throw erroNoEnvio; enviados.push([telefone, texto]); },
+  };
+}
+
+test('enviar pelo WhatsApp conectado manda, anota e anda com o status', async (t) => {
+  const zap = falsoWhatsapp();
+  const { mensagem, lead, enviar, id } = await abrirEnvio(t, zap);
+  const abertura = (await mensagem()).corpo;
+  assert.equal(abertura.whatsappAutomatico, true);
+  const mandar = (tipo) => enviar('POST', `/api/leads/${id}/enviar-whatsapp`, { tipo });
+  assert.equal((await mandar('apresentacao')).status, 409); // não é a da vez
+  assert.equal((await enviar('POST', `/api/leads/${id}/enviar-whatsapp`, { tipo: 'abertura', canal: 'x' })).status, 400);
+  assert.deepEqual(zap.enviados, []);
+  assert.equal((await mandar('abertura')).status, 200);
+  assert.deepEqual(zap.enviados, [['(33) 98839-8451', 'Opa, MK Barbearia! Tudo bem?']]);
+  const atual = await lead();
+  assert.equal(atual.status, 'abordado');
+  assert.equal(atual.historico.findLast((h) => h.tipo === 'envio').canal, 'whatsapp');
+});
+
+test('falha no envio pelo WhatsApp não anota nem muda o status', async (t) => {
+  const erro = Object.assign(new Error('Espere 20 s antes do próximo envio.'), { status: 429 });
+  const { lead, enviar, id } = await abrirEnvio(t, falsoWhatsapp({ erroNoEnvio: erro }));
+  const resposta = await enviar('POST', `/api/leads/${id}/enviar-whatsapp`, { tipo: 'abertura' });
+  assert.equal(resposta.status, 429);
+  assert.match(resposta.corpo.error, /Espere 20 s/);
+  const atual = await lead();
+  assert.equal(atual.status, 'enviar');
+  assert.ok(!atual.historico.some((h) => h.tipo === 'envio'));
+});
+
+test('sem WhatsApp conectado a mensagem não oferece o envio automático', async (t) => {
+  const { mensagem } = await abrirEnvio(t, falsoWhatsapp({ conectado: false }));
+  assert.equal((await mensagem()).corpo.whatsappAutomatico, false);
+});
+
+test('resposta do lead entra no histórico, vira tarefa e some quando o dono responde', async (t) => {
+  const zap = falsoWhatsapp();
+  const { lead, enviar, json, id } = await abrirEnvio(t, zap);
+  await enviar('POST', `/api/leads/${id}/enviar-whatsapp`, { tipo: 'abertura' });
+  await zap.receber({ telefone: '5533999999999', texto: 'de outra pessoa', daMim: false, em: '2026-12-16T10:00:00.000Z' }); // telefone desconhecido: ignorado
+  assert.ok(!(await lead()).respondeuEm);
+
+  // 553388398451: o mesmo celular sem o 9, como o WhatsApp entrega números antigos
+  await zap.receber({ telefone: '553388398451', texto: 'Opa!\u0007 Fala aí', daMim: false, em: '2026-12-16T10:00:00.000Z' });
+  const respondeu = await lead();
+  assert.equal(respondeu.respondeuEm, '2026-12-16T10:00:00.000Z');
+  assert.equal(respondeu.status, 'abordado'); // a intenção da resposta só o dono sabe
+  assert.equal(respondeu.historico.findLast((h) => h.tipo === 'resposta').texto, 'Respondeu pelo WhatsApp: Opa!  Fala aí');
+  assert.deepEqual((await json('/api/inicio')).corpo.hoje[0], { leadId: id, nome: 'MK Barbearia', acao: 'Responder no WhatsApp' });
+
+  await zap.receber({ telefone: '5533988398451', texto: 'respondi pelo celular', daMim: true, em: '2026-12-16T11:00:00.000Z' });
+  assert.equal((await lead()).respondeuEm, null);
+  assert.ok(!(await json('/api/inicio')).corpo.hoje.some((h) => h.acao === 'Responder no WhatsApp'));
+});
+
+test('conectar e desconectar o WhatsApp pelas Configurações', async (t) => {
+  const zap = falsoWhatsapp({ conectado: false });
+  const { json, enviar } = await abrir(t, { whatsapp: zap });
+  assert.deepEqual((await json('/api/integracoes')).corpo.whatsapp, { estado: 'desconectado' });
+  assert.equal((await enviar('POST', '/api/integracoes/whatsapp/conectar', {})).status, 202);
+  assert.equal((await enviar('POST', '/api/integracoes/whatsapp/desconectar', {})).status, 202);
+  assert.deepEqual(zap.chamadas, ['conectar', 'desconectar']);
 });
 
 test('apresentação com prévia antiga pede renovação antes', async (t) => {

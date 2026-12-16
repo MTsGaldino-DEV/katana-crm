@@ -1,6 +1,6 @@
 // Nota e avaliações do Google a partir do rótulo do Maps, p. ex. "4,8 estrelas 1.234 avaliações".
 function lerAvaliacao(rotulo) {
-  const achou = /(\d+[.,]\d+)\s+estrelas?\s+([\d.]+)\s+avalia/i.exec(typeof rotulo === 'string' ? rotulo : '');
+  const achou = /(\d+[.,]\d+)\s+estrelas?\s+([\d.]+)\s+(?:avalia|coment)/i.exec(typeof rotulo === 'string' ? rotulo : '');
   if (!achou) return null;
   return { nota: Number(achou[1].replace(',', '.')), avaliacoes: Number(achou[2].replace(/\./g, '')) };
 }

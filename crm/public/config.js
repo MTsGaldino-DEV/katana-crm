@@ -64,20 +64,55 @@ $('#cfg-salvar-precos').onclick = () => {
 $('#cfg-salvar-msgs').onclick = () => salvarConfig({ mensagens: Object.fromEntries($$('#msg-lista textarea').map((t) => [t.dataset.nome, t.value])) });
 $('aside button[data-t=config]').addEventListener('click', carregarConfig);
 
+// WhatsApp: o QR vem do servidor como imagem; enquanto não conecta, a tela pergunta de novo a cada 2 segundos.
+let esperaWhatsapp = null;
+function pintarWhatsapp(wa) {
+  clearTimeout(esperaWhatsapp);
+  const { estado: e, qr, erro, conectadoEm, numero } = wa;
+  $('#wa-qr').hidden = e !== 'qr';
+  if (qr) $('#wa-qr').src = qr;
+  $('#wa-conectar').hidden = e !== 'desconectado';
+  $('#wa-desconectar').hidden = e === 'desconectado';
+  $('#wa-estado').textContent = e === 'qr' ? 'Leia o QR Code com o celular.'
+    : e === 'conectando' ? 'Conectando…'
+    : e === 'conectado' ? `Conectado${numero ? ` como ${numero}` : ''}${conectadoEm ? ` desde ${new Date(conectadoEm).toLocaleString('pt-BR')}` : ''}.`
+    : erro ? `Não conectou: ${erro}` : 'Não conectado.';
+  if (e === 'qr' || e === 'conectando') esperaWhatsapp = setTimeout(carregarIntegracoes, 2000);
+}
+for (const acao of ['conectar', 'desconectar']) {
+  $(`#wa-${acao}`).onclick = async () => {
+    try { pintarWhatsapp(await api(`/api/integracoes/whatsapp/${acao}`, { method: 'POST', body: {} })); }
+    catch (erro) { aviso(erro.message, false, $('#cfg-aviso')); }
+  };
+}
+
 // Integrações: o Instagram abre uma janela do navegador para o dono entrar; a tela só mostra o estado.
 let esperaInstagram = null;
 async function carregarIntegracoes() {
   clearTimeout(esperaInstagram);
-  let ig;
-  try { ig = (await api('/api/integracoes')).instagram; } catch (erro) { $('#ig-estado').textContent = erro.message; return; }
+  let ig, google, wa;
+  try { ({ instagram: ig, google, whatsapp: wa } = await api('/api/integracoes')); } catch (erro) { $('#ig-estado').textContent = erro.message; return; }
+  pintarWhatsapp(wa);
+  const contas = google?.contas ?? [];
+  $('#google-contas').replaceChildren(...contas.map((c) => el('li', '', `${c.nome ? `${c.nome} · ` : ''}${c.email}`)));
+  $('#google-estado').textContent = !contas.length ? 'Nenhuma conta do Google logada.'
+    : `Você está logado ${contas.length > 1 ? 'nestas contas' : 'nesta conta'} do Google${google.atualizadoEm ? '' : ' (só a principal; clique em Atualizar contas para ver todas)'}.`;
   const botao = $('#ig-conectar');
   botao.disabled = ig.conectando;
   botao.textContent = ig.conectado ? 'Reconectar' : 'Conectar';
   $('#ig-estado').textContent = ig.conectando ? 'Aguardando o login na janela que abriu…'
     : ig.erro ? `Não conectou: ${ig.erro}`
-    : ig.conectado ? `Conectado${ig.conectadoEm ? ` em ${new Date(ig.conectadoEm).toLocaleString('pt-BR')}` : ''}.` : 'Não conectado.';
-  if (ig.conectando) esperaInstagram = setTimeout(carregarIntegracoes, 2000);
+    : ig.conectado ? `Você está conectado${ig.usuario ? ` na conta @${ig.usuario}` : ig.identificando ? ' (descobrindo a conta…)' : ' (conta não identificada)'} no Instagram${ig.conectadoEm ? `, desde ${new Date(ig.conectadoEm).toLocaleString('pt-BR')}` : ''}.` : 'Não conectado.';
+  if (ig.conectando || ig.identificando) esperaInstagram = setTimeout(carregarIntegracoes, 2000);
 }
+$('#google-atualizar').onclick = async () => {
+  const botao = $('#google-atualizar');
+  botao.disabled = true;
+  try { await api('/api/integracoes/google/atualizar', { method: 'POST', body: {} }); }
+  catch (erro) { aviso(erro.message, false, $('#cfg-aviso')); }
+  botao.disabled = false;
+  carregarIntegracoes();
+};
 $('#ig-conectar').onclick = async () => {
   try { await api('/api/integracoes/instagram/conectar', { method: 'POST', body: {} }); }
   catch (erro) { aviso(erro.message, false, $('#cfg-aviso')); }

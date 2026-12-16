@@ -19,7 +19,7 @@ async function api(url, opcoes = {}) {
       ...resto, headers: { 'Content-Type': 'application/json', ...resto.headers }, body: JSON.stringify(body),
     });
   } catch {
-    throw new Error('Não foi possível falar com o Órion. Confira se ele está aberto.');
+    throw new Error('Não foi possível falar com o Katana. Confira se ele está aberto.');
   }
   const dados = await resposta.json().catch(() => null);
   if (!resposta.ok) throw Object.assign(new Error(dados?.error || 'Não foi possível concluir a operação.'), { status: resposta.status });
@@ -70,9 +70,19 @@ async function mudarStatus(id, status, motivo) {
   return true;
 }
 
+// Pede confirmação, exclui e atualiza as telas. Devolve true se excluiu.
+async function excluirLead(lead) {
+  if (!confirm(`Excluir "${lead.nome ?? 'Sem nome'}" do CRM? Isso não dá para desfazer.`)) return false;
+  aviso('');
+  try { await api(`/api/leads/${lead.id}`, { method: 'DELETE' }); }
+  catch (erro) { aviso(erro.message); return false; }
+  await recarregar();
+  return true;
+}
+
 function irPara(tela) {
   $$('main > section').forEach((s) => s.classList.toggle('on', s.id === tela));
-  $$('aside button[data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  $$('aside button[data-t]').forEach((b) => (b.dataset.t === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));  history.replaceState(null, '', `#${tela}`); // sobrevive ao F5
 }
 
 async function recarregar() {
@@ -205,6 +215,8 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.setItem('crm.menu', recolhido ? 'recolhido' : 'aberto');
   };
   $$('aside button[data-t]').forEach((b) => { b.onclick = () => irPara(b.dataset.t); });
+  const tela = location.hash.slice(1);
+  if ($(`aside button[data-t="${tela}"]`)) irPara(tela);
   recarregar();
 });
 

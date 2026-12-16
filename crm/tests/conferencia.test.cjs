@@ -100,3 +100,13 @@ test('whatsapp segue o telefone do lead e conferidoEm vem do relógio injetado',
   assert.deepEqual((await conferir({ telefone: '(33) 3271-0000' }, { buscar })).whatsapp, { tipo: 'fixo', link: null });
   assert.deepEqual((await conferir({ telefone: null }, { buscar })).whatsapp, { tipo: null, link: null });
 });
+
+test('instagramNosResultadosDoMaps pega só perfil citado com @, não post nem reel', () => {
+  const { instagramNosResultadosDoMaps } = require('../lib/conferencia.cjs');
+  const gentil = ' https://www.instagram.com › gentilsbarbershop\nBarbearia Gentil\'s Barber Shop (@gentilsbarbershop)\nMomento especial\n https://www.instagram.com › reel\nReel by Gentil\'s (@gentilsbarbershop)\n https://www.instagram.com › ClZREawggv8\nSe liga nessa novidade';
+  assert.equal(instagramNosResultadosDoMaps(gentil), 'https://www.instagram.com/gentilsbarbershop/');
+  assert.equal(instagramNosResultadosDoMaps(' https://www.instagram.com › reel\nReel by X (@x)\n https://www.instagram.com › ClZREawggv8\nPhoto by X'), null);
+  const cortado = ' https://www.instagram.com › hernandes.visagis...\nHernandes - Instagram\n3.5K+ followers · @hernandes.visagismo: “O corte certo muda ...';
+  assert.equal(instagramNosResultadosDoMaps(cortado), 'https://www.instagram.com/hernandes.visagismo/');
+  assert.equal(instagramNosResultadosDoMaps(''), null);
+});
