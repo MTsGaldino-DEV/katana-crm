@@ -3,7 +3,8 @@ let fase = '', modo = 'lista', arrastado = null;
 const ordem = { campo: 'avaliacoes', dir: 'desc' };
 const filtros = { busca: '', whatsapp: false, site: false, instagram: false };
 
-const faseDe = (lead) => estado.statuses.find((s) => s.id === lead.status)?.fase;
+// A aba guarda a lista de status em data-f (vazio = Todos).
+const naAba = (statusId, aba) => !aba || aba.split(',').includes(statusId);
 const passaFiltros = (lead) => (!filtros.busca || `${lead.nome ?? ''} ${lead.endereco ?? ''}`.toLowerCase().includes(filtros.busca)) &&
   (!filtros.whatsapp || lead.telefoneTipo === 'celular') && (!filtros.site || lead.site) && (!filtros.instagram || lead.instagram);
 
@@ -116,7 +117,7 @@ function pintarLeads() {
   // Contadores das abas, lista e kanban respeitam a busca e as pílulas.
   const filtrados = leads.filter(passaFiltros);
   const acaoDe = new Map(resumo.hoje.filter((t) => t.leadId).map((t) => [t.leadId, t.acao]));
-  $('#kanban').replaceChildren(...estado.statuses.filter((s) => !fase || s.fase === fase).map((status) => {
+  $('#kanban').replaceChildren(...estado.statuses.filter((s) => naAba(s.id, fase)).map((status) => {
     const coluna = el('div', `col ${status.fase}`), cabecalho = el('header', '', status.label);
     const doStatus = filtrados.filter((l) => l.status === status.id).sort(comparar);
     coluna.dataset.s = status.id;
@@ -125,8 +126,8 @@ function pintarLeads() {
     return coluna;
   }));
 
-  $$('#fase button').forEach((b) => { b.querySelector('.n').textContent = String(filtrados.filter((l) => !b.dataset.f || faseDe(l) === b.dataset.f).length); });
-  pintarLista(filtrados.filter((l) => !fase || faseDe(l) === fase), acaoDe);
+  $$('#fase button').forEach((b) => { b.querySelector('.n').textContent = String(filtrados.filter((l) => naAba(l.status, b.dataset.f)).length); });
+  pintarLista(filtrados.filter((l) => naAba(l.status, fase)), acaoDe);
 
   $('#kanban').hidden = modo !== 'kanban';
   $('#lista').hidden = modo !== 'lista';
