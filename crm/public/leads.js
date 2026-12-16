@@ -78,7 +78,7 @@ function pintarLista(daLista, acaoDe) {
   cabecalho.append(titulo('Barbearia', 'nome'), titulo('Avaliações', 'avaliacoes'), titulo('WhatsApp'), titulo('Site'),
     titulo('Instagram'), titulo('Status', 'status'), titulo('Ação'));
   const linhas = [...daLista].sort(comparar).map((lead) => {
-    const linha = el('tr'), pill = el('td'), acao = el('td');
+    const linha = el('tr'), pill = el('td'), acao = el('td', 'acao');
     linha.dataset.id = lead.id;
     pill.append(el('span', 'pill', rotuloStatus(lead.status)));
     acao.append(el('span', acaoDe.has(lead.id) ? '' : 'muted', acaoDe.get(lead.id) ?? 'Aguardar'), el('button', 'btn', 'Abrir'));
@@ -164,3 +164,20 @@ kanban.addEventListener('drop', (e) => {
   soltarEm(id, coluna.dataset.s);
 });
 kanban.addEventListener('dragend', () => { arrastado = null; limparSobre(); });
+
+// Conferir todos: a fila anda no servidor, um lead por vez; aqui só se acompanha.
+$('#conferir-todos').onclick = async () => {
+  const botao = $('#conferir-todos'), andamento = $('#conferir-andamento');
+  botao.disabled = true;
+  try {
+    let rodada = await api('/api/conferir', { method: 'POST', body: {} });
+    while (rodada.status === 'running') {
+      andamento.textContent = `Conferindo ${rodada.feitos} de ${rodada.total}`;
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      rodada = await api('/api/conferir');
+    }
+    andamento.textContent = rodada.status === 'failed' ? 'A conferência falhou.' : 'Conferência concluída';
+    await recarregar();
+  } catch (erro) { andamento.textContent = ''; aviso(erro.message); }
+  botao.disabled = false;
+};

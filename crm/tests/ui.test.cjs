@@ -548,3 +548,47 @@ test('início sem captura no mês anterior não mostra variação', async (t) =>
   assert.equal(await page.locator('#numeros .delta').count(), 0);
   assert.deepEqual(erros, []);
 });
+
+// ---- Conferência ----
+const conferenciaFalsa = (instagramUrl = 'https://www.instagram.com/barbearia_um/') => async (lead) => ({
+  conferidoEm: '2026-12-16T12:00:00.000Z',
+  site: { estado: 'respondeu', url: 'https://barbearia.example/' },
+  instagram: { estado: 'achado_no_site', url: instagramUrl },
+  whatsapp: { tipo: 'celular', link: 'https://wa.me/5533981000001' },
+});
+
+test('ficha sem conferência oferece "Conferir agora" e mostra o resultado', async (t) => {
+  const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a', { telefone: '(33) 98100-0001' })], { servidor: { conferencia: conferenciaFalsa() } });
+  await irParaLeads(page);
+  await page.click('#lista tbody tr');
+  const bloco = page.locator('#ficha .conferencia');
+  assert.match(await bloco.textContent(), /Ainda não conferido/);
+  await bloco.getByRole('button', { name: 'Conferir agora' }).click();
+  await page.locator('#ficha .conferencia [data-c=site]').filter({ hasText: 'Respondeu' }).waitFor();
+  assert.match(await bloco.locator('[data-c=instagram]').textContent(), /Achado no site/);
+  assert.equal(await bloco.locator('[data-c=instagram] a[href^="https://www.instagram.com/"]').count(), 1);
+  assert.match(await bloco.locator('[data-c=whatsapp]').textContent(), /Celular/);
+  assert.doesNotMatch(await bloco.textContent(), /Ainda não conferido/);
+  assert.deepEqual(erros, []);
+});
+
+test('Instagram com javascript: vindo da conferência não vira link', async (t) => {
+  const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { conferencia: conferenciaFalsa('javascript:window.__xss=3') } });
+  await irParaLeads(page);
+  await page.click('#lista tbody tr');
+  await page.getByRole('button', { name: 'Conferir agora' }).click();
+  await page.locator('#ficha .conferencia [data-c=site]').filter({ hasText: 'Respondeu' }).waitFor();
+  assert.equal(await page.locator('#ficha .conferencia a[href^="javascript"]').count(), 0);
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  assert.deepEqual(erros, []);
+});
+
+test('"Conferir todos" mostra o andamento até concluir', async (t) => {
+  const { page, erros } = await abrirUi(t, [doMaps('Alfa', 'a'), doMaps('Bravo', 'b')], { servidor: { conferencia: conferenciaFalsa() } });
+  await irParaLeads(page);
+  await page.click('#conferir-todos');
+  await page.locator('#conferir-andamento').filter({ hasText: 'Conferência concluída' }).waitFor();
+  await page.click('#lista tbody tr');
+  assert.doesNotMatch(await page.locator('#ficha .conferencia').textContent(), /Ainda não conferido/);
+  assert.deepEqual(erros, []);
+});

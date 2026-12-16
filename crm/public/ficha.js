@@ -66,6 +66,41 @@ function blocoDados(lead) {
   return bloco;
 }
 
+const TEXTO_SITE = { respondeu: 'Respondeu', so_rede_social: 'Só rede social', sem_site: 'Sem site', nao_respondeu: 'Não respondeu', bloqueado: 'Bloqueado por segurança' };
+const TEXTO_INSTAGRAM = { informado: 'Informado', achado_no_site: 'Achado no site', nao_achado: 'Não achado' };
+const TEXTO_WHATSAPP = { celular: 'Celular', fixo: 'Fixo' };
+
+// Conferência detalhada: site, Instagram e WhatsApp, com a data. Só celular tem link; o CRM não sabe se o número tem WhatsApp.
+function blocoConferencia(lead) {
+  const bloco = el('div', 'conferencia'), c = lead.conferencia;
+  bloco.append(el('h3', '', 'Conferência'));
+  if (!c) bloco.append(el('p', 'muted', 'Ainda não conferido.'));
+  else {
+    const linhas = [
+      ['site', 'Site', TEXTO_SITE[c.site?.estado] ?? 'Sem resultado', c.site?.url],
+      ['instagram', 'Instagram', TEXTO_INSTAGRAM[c.instagram?.estado] ?? 'Sem resultado', c.instagram?.url],
+      ['whatsapp', 'WhatsApp', TEXTO_WHATSAPP[c.whatsapp?.tipo] ?? 'Sem número', c.whatsapp?.link],
+    ];
+    for (const [chave, nome, texto, url] of linhas) {
+      const p = el('p');
+      p.dataset.c = chave;
+      p.append(el('b', '', `${nome}: `), texto);
+      const link = url ? linkSeguro('abrir', url) : null;
+      if (link) p.append(' · ', link);
+      bloco.append(p);
+    }
+    bloco.append(el('p', 'muted', `Conferido em ${quando(c.conferidoEm)}`));
+  }
+  const botao = el('button', 'btn', c ? 'Conferir de novo' : 'Conferir agora');
+  botao.onclick = async () => {
+    botao.disabled = true;
+    try { renderFicha((await api(`/api/leads/${lead.id}/conferir`, { method: 'POST', body: {} })).lead); await recarregar(); }
+    catch (erro) { aviso(erro.message); botao.disabled = false; }
+  };
+  bloco.append(botao);
+  return bloco;
+}
+
 function blocoAnalise(analise) {
   const bloco = el('div', 'analise');
   bloco.append(el('h3', '', 'Análise do site'));
@@ -150,7 +185,7 @@ function renderFicha(lead) {
   const acoes = el('div');
   acoesDaFicha[lead.status]?.(lead, acoes);
 
-  ficha.replaceChildren(topo, faixa, vida, situacao, blocoDados(lead), ...(lead.analise ? [blocoAnalise(lead.analise)] : []),
+  ficha.replaceChildren(topo, faixa, vida, situacao, blocoDados(lead), blocoConferencia(lead), ...(lead.analise ? [blocoAnalise(lead.analise)] : []),
     acoes, blocoStatus(lead), blocoNotas(lead), blocoHistorico(lead));
 }
 

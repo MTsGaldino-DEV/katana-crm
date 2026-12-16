@@ -12,20 +12,25 @@ Em `crm\data\`: capturas, status dos leads e `config.json` (preços, contas e me
 
 O Maps lista tudo que achar (até 120 rolagens), o Órion ordena por avaliações e abre só as primeiras do limite. Leads capturados antes desta versão ficam sem avaliações até serem capturados de novo.
 
+## Lista de prospecção
+
+**Leads** abre numa lista: ordenada pelas avaliações no Google (das mais para as menos avaliadas, sem avaliação por último), com busca, abas por etapa e filtros de WhatsApp, site e Instagram. Clicar no cabeçalho reordena; clicar na linha abre a ficha. O Kanban fica como segunda visão.
+
+A **conferência** abre o site de cada lead e registra: se o site respondeu, se é só rede social, e se tem link para o Instagram (que preenche o campo quando estava vazio). Ela roda sozinha depois de cada captura; **Conferir todos** refaz os que ainda não têm conferência e **Conferir agora**, na ficha, refaz um lead. O que ela **não** confirma é o WhatsApp: o número só é classificado como celular ou fixo, e só celular ganha link `wa.me`. Se o número tem WhatsApp de fato, só abrindo a conversa.
+
 ## Publicar as prévias (Cloudflare Pages)
 
 Uma vez só, com a conta da Cloudflare (confira antes os termos do plano gratuito para uso comercial):
 
 ```powershell
 npx wrangler@4 login
-npx wrangler@4 pages project create NOME-DO-PROJETO --production-branch main
+npx wrangler@4 pages project create NOME-DO-PROJETO --production-branch main --force
 ```
+
+O `--force` é necessário porque o `wrangler` atual manda o comando para o Workers. Se o nome já existir na Cloudflare, ela acrescenta um sufixo (por exemplo `biopage-adr.pages.dev`): use o endereço que o comando mostrar.
 
 Depois, em **Configurações**, preencha seu @ do Instagram, o nome do projeto e o endereço publicado (`https://NOME-DO-PROJETO.pages.dev`). O botão **Publicar** da revisão compila o site, envia só as prévias em andamento e passa o lead para Enviar prospecção. `POST /api/republicar` refaz o site sem acrescentar ninguém, para tirar do ar quem saiu da lista. O login da Cloudflare fica com o `wrangler`; o Órion nunca vê a senha.
 
-## Fonte do título
-
-Coloque a `Mokoto.ttf` em `docs\design\fonts\Mokoto.ttf`. Sem ela, o título usa a Michroma.
 
 ## Testes
 

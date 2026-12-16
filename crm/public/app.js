@@ -125,11 +125,11 @@ function cartaoNumero(rotulo, valor, { preto = false, delta = null, nota = '' } 
 
 function graficoSemanas(valores) {
   const L = 480, A = 160, maior = Math.max(...valores, 1);
-  const x = (i) => (i / (valores.length - 1)) * L;
+  const x = (i) => 8 + (i / (valores.length - 1)) * (L - 16);
   const y = (v) => A - 10 - (v / maior) * (A - 30);
   const ponto = (v, i) => `${x(i)},${y(v)}`;
   const grafico = svg('svg', { viewBox: `0 0 ${L} ${A}`, role: 'img', 'aria-label': 'Leads captados nas últimas 8 semanas' });
-  grafico.append(svg('polygon', { points: `0,${A} ${valores.map(ponto).join(' ')} ${L},${A}`, class: 'area' }));
+  grafico.append(svg('polygon', { points: `8,${A} ${valores.map(ponto).join(' ')} ${L - 8},${A}`, class: 'area' }));
   grafico.append(svg('polyline', { points: valores.map(ponto).join(' '), class: 'linha' }));
   valores.forEach((v, i) => {
     const bolinha = svg('circle', { cx: x(i), cy: y(v), r: 4, class: 'ponto' });
