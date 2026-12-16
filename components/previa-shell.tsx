@@ -3,10 +3,10 @@ import { Lock, X } from "lucide-react";
 import { BotaoInteresse } from "@/components/botao-interesse";
 import { Expira } from "@/components/expira";
 import { diaMes, expiraEm } from "@/lib/previa";
-import { FRASE_INTERESSE, MEU_INSTAGRAM, VALIDADE_DIAS } from "@/lib/previas";
+import { MEU_INSTAGRAM, VALIDADE_DIAS } from "@/lib/previas";
 
 /*
-  A parte comum de toda prévia: aviso, prazo, botão de interesse e o popover dos botões travados.
+  A parte comum de toda prévia: aviso, prazo e o popover dos botões travados. O convite "Curti, quanto me custaria?" vai na conversa, não na página.
   Botão de contato dentro de children usa popoverTarget="travado".
 */
 export function PreviaShell({
@@ -34,18 +34,13 @@ export function PreviaShell({
   return (
     <Expira fim={fim} aviso={expirada}>
       <div style={cores}>
-        <main className="mx-auto max-w-[480px] overflow-x-clip bg-ink pb-40">
+        <main className="mx-auto max-w-[480px] overflow-x-clip bg-ink">
           <p className="bg-gold px-4 py-2 text-center text-[0.72rem] font-bold text-ink">
             Prévia feita para {nome} · disponível até {diaMes(fim)}
           </p>
 
           {children}
         </main>
-
-        {/* O botão do funil: fixo, na zona do polegar. */}
-        <div className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-[480px] bg-gradient-to-t from-ink from-65% to-transparent px-5 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <BotaoInteresse usuario={MEU_INSTAGRAM} frase={FRASE_INTERESSE} />
-        </div>
 
         <div
           id="travado"

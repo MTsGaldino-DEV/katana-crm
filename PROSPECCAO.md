@@ -170,7 +170,7 @@ As prévias são um projeto separado, já construído: `barbershop_previas` (sit
 
 Sugestão: o CRM gera esse item a partir da ficha do lead, para eu não digitar duas vezes.
 
-A prévia fica fora do Google, tem botões de agendar e WhatsApp travados e um botão fixo "Curti, quanto me custaria?", que copia a frase e abre meu direct.
+A prévia fica fora do Google, tem botões de agendar e WhatsApp travados. O convite "Curti, quanto me custaria?" não fica na página: vai na conversa.
 
 ## 8. Cuidados e pendências
 

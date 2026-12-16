@@ -3,9 +3,8 @@
   O endereço da prévia é /<slug>: use o @ da barbearia.
 */
 
-/** Seu @ no Instagram, sem o "@". O botão "quanto me custaria?" abre o seu direct. */
+/** Seu @ no Instagram, sem o "@". A página expirada abre o seu direct. */
 export const MEU_INSTAGRAM = process.env.NEXT_PUBLIC_MEU_INSTAGRAM || "SEU_ARROBA";
-export const FRASE_INTERESSE = "Curti, quanto me custaria?";
 export const VALIDADE_DIAS = 7;
 
 export type Previa = {

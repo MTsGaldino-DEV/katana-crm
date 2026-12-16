@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo, Rye } from "next/font/google";
+import { Archivo, Fraunces, Mrs_Saint_Delafield } from "next/font/google";
 import { IconSprite } from "@/components/icons";
 import "./globals.css";
 
 const sans = Archivo({ variable: "--font-archivo", subsets: ["latin"], display: "swap" });
-const display = Rye({ variable: "--font-rye", weight: "400", subsets: ["latin"], display: "swap" });
+const display = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], display: "swap" });
+const script = Mrs_Saint_Delafield({ variable: "--font-delafield", weight: "400", subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
   // Endereço publicado: necessário para a imagem do link aparecer no direct.
@@ -17,7 +18,7 @@ export const viewport: Viewport = { themeColor: "#0b0a09" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR" className={`${sans.variable} ${display.variable}`}>
+    <html lang="pt-BR" className={`${sans.variable} ${display.variable} ${script.variable}`}>
       <body>
         <IconSprite />
         {children}

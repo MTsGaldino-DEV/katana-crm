@@ -7,9 +7,15 @@ const rotuloCampo = (texto, campo, id) => {
 };
 const campoTexto = (valor, maxlength = 300) => Object.assign(el('input'), { value: valor ?? '', maxLength: maxlength });
 
+// O servidor só aceita letras, números, ponto, hífen e sublinhado: "vídeo hernandes.mp4" vira "video-hernandes.mp4".
+const nomeSeguro = (nome) => {
+  const [, base, ext] = nome.normalize('NFD').replace(/\p{M}/gu, '').match(/^(.*?)(\.[^.]*)?$/);
+  return (base.replace(/[^\w-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 80) || 'arquivo') + (ext ?? '').toLowerCase();
+};
+
 async function enviarAnexo(lead, arquivo) {
   let resposta;
-  try { resposta = await fetch(`/api/leads/${lead.id}/anexos/${encodeURIComponent(arquivo.name)}`, { method: 'PUT', body: arquivo }); }
+  try { resposta = await fetch(`/api/leads/${lead.id}/anexos/${encodeURIComponent(nomeSeguro(arquivo.name))}`, { method: 'PUT', body: arquivo }); }
   catch { throw new Error('Não foi possível falar com o Katana. Confira se ele está aberto.'); }
   const dados = await resposta.json().catch(() => null);
   if (!resposta.ok) throw new Error(`${arquivo.name}: ${dados?.error || 'não foi possível enviar.'}`);
