@@ -8,6 +8,10 @@ Dê dois cliques em `crm\iniciar.cmd` e abra http://127.0.0.1:3200. A janela pre
 
 Em `crm\data\`: capturas, status dos leads e `config.json` (preços, contas e mensagens). A pasta não vai para o git; faça backup dela.
 
+## Captura pelo Google Maps
+
+O Maps lista tudo que achar (até 120 rolagens), o Órion ordena por avaliações e abre só as primeiras do limite. Leads capturados antes desta versão ficam sem avaliações até serem capturados de novo.
+
 ## Publicar as prévias (Cloudflare Pages)
 
 Uma vez só, com a conta da Cloudflare (confira antes os termos do plano gratuito para uso comercial):

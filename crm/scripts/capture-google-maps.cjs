@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { lerAvaliacao, ordenarPorAvaliacoes } = require('../lib/avaliacao.cjs');
 
 async function collectResults(page, onProgress = () => {}) {
   const feed = page.getByRole('feed');
@@ -14,7 +15,8 @@ async function collectResults(page, onProgress = () => {}) {
   // shortcut: 120 rolagens por execucao, ampliar quando as buscas exigirem listas maiores.
   for (let scroll = 0; scroll <= 120; scroll++) {
     const entries = await feed.locator('a[href*="/maps/place/"]').evaluateAll(anchors =>
-      anchors.map(a => ({ name: a.getAttribute('aria-label'), url: a.href })).filter(a => a.name));
+      anchors.map(a => ({ name: a.getAttribute('aria-label'), url: a.href,
+        rotulo: a.closest('[role="article"]')?.querySelector('[role="img"][aria-label*="estrelas"]')?.getAttribute('aria-label') ?? null })).filter(a => a.name));
     for (const entry of entries) {
       const key = entry.url.match(/!1s([^!]+)/)?.[1] || entry.url.split('?')[0];
       found.set(key, entry);
@@ -40,7 +42,8 @@ async function collectResults(page, onProgress = () => {}) {
     await page.mouse.wheel(0, 450);
     await page.waitForTimeout(900);
   }
-  return { entries: [...found.values()], stopReason };
+  const entries = [...found.values()].map(entry => ({ ...entry, ...(lerAvaliacao(entry.rotulo) ?? { nota: null, avaliacoes: null }) }));
+  return { entries, stopReason };
 }
 
 function csvCell(value) {
@@ -61,7 +64,7 @@ async function captureLeads(query, { onProgress = () => {}, keepBrowserOpen = tr
     const page = await context.newPage();
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
     const { entries: todas, stopReason } = await collectResults(page, onProgress);
-    const entries = Number.isInteger(limit) && limit > 0 ? todas.slice(0, limit) : todas;
+    const entries = Number.isInteger(limit) && limit > 0 ? ordenarPorAvaliacoes(todas).slice(0, limit) : ordenarPorAvaliacoes(todas);
     const limitedView = (await page.locator('body').innerText()).includes('visualização limitada');
     assert(entries.length, 'Nenhuma empresa encontrada.');
     const directory = outputDir;
@@ -84,13 +87,16 @@ async function captureLeads(query, { onProgress = () => {}, keepBrowserOpen = tr
             nome: [...document.querySelectorAll('h1')].map(h => h.innerText.trim()).filter(Boolean).pop(),
             telefone: label('[data-item-id^="phone:tel:"]'),
             endereco: label('[data-item-id="address"]'),
-            site: document.querySelector('a[data-item-id="authority"]')?.href || null
+            site: document.querySelector('a[data-item-id="authority"]')?.href || null,
+            rotulo: document.querySelector('[role="img"][aria-label*="estrelas"]')?.getAttribute('aria-label') || null
           };
         });
         assert.equal(data.nome, entry.name, 'Perfil diferente do resultado selecionado.');
+        const { rotulo, ...perfil } = data;
+        const { nota, avaliacoes } = entry.avaliacoes === null ? lerAvaliacao(rotulo) ?? entry : entry;
         const url = new URL(entry.url);
         for (const key of ['authuser', 'g_ep', 'rclk']) url.searchParams.delete(key);
-        leads.push({ ...data, google_maps_url: url.href, origem: 'Google Maps', capturado_em: new Date().toISOString() });
+        leads.push({ ...perfil, nota, avaliacoes, google_maps_url: url.href, origem: 'Google Maps', capturado_em: new Date().toISOString() });
         console.log(`Capturado ${leads.length}/${entries.length}: ${data.nome}`);
       } catch (error) {
         failures.push({ nome: entry.name, google_maps_url: entry.url, erro: error.message });
@@ -102,7 +108,7 @@ async function captureLeads(query, { onProgress = () => {}, keepBrowserOpen = tr
     const output = { consulta: query, pesquisa_url: searchUrl, visualizacao_limitada: limitedView, motivo_parada: interrupted ? 'navegador_fechado' : stopReason, interrompida: interrupted, total_resultados_exibidos: entries.length, total_capturado: leads.length, falhas: failures, leads };
     onProgress({ stage: 'exporting', collected: leads.length, total: entries.length });
     await fs.writeFile(basename + '.json', JSON.stringify(output, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
-    const columns = ['nome', 'telefone', 'endereco', 'site', 'google_maps_url', 'origem', 'capturado_em'];
+    const columns = ['nome', 'telefone', 'endereco', 'site', 'nota', 'avaliacoes', 'google_maps_url', 'origem', 'capturado_em'];
     const csv = '\ufeff' + [columns.join(';'), ...leads.map(lead => columns.map(key => csvCell(lead[key])).join(';'))].join('\r\n') + '\r\n';
     await fs.writeFile(basename + '.csv', csv, { encoding: 'utf8', flag: 'wx' });
     console.log(JSON.stringify({ status: 'CAPTURA_CONCLUIDA', total: leads.length, falhas: failures.length, visualizacao_limitada: limitedView, motivo_parada: output.motivo_parada, json: basename + '.json', csv: basename + '.csv' }));
