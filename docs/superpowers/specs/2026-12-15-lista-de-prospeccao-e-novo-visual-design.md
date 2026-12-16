@@ -8,7 +8,7 @@ O dono prospecta barbearias de Governador Valadares para vender biolinks. Hoje a
 
 1. Uma **lista de prospecção** como tela principal de Leads, no estilo do Radar do GIRO (tabela ordenável, abas com contador, filtros em pílulas, clique na linha abre a ficha). O kanban continua existindo, só para visualização.
 2. Cada lead **classificado pelas avaliações no Google, da maior para a menor**, e **conferido em detalhe**: Instagram provável, número para WhatsApp, site.
-3. O visual das imagens de referência que ele mandou (tela inicial e lista de contatos de um CRM moderno: cartões brancos arredondados, números grandes, gráficos, tabela com etiquetas) e a **barra lateral copiada da do GIRO**, nas cores do CRM.
+3. O visual das imagens de referência que ele mandou (tela inicial e lista de contatos de um CRM moderno: cartões brancos arredondados, números grandes, gráficos, tabela com etiquetas), a **paleta de uma segunda imagem** (barra preta, área clara, laranja) e a **barra lateral copiada da do GIRO**.
 
 ## Objetivos
 
@@ -41,13 +41,14 @@ O dono prospecta barbearias de Governador Valadares para vender biolinks. Hoje a
 
 - Abordagem 1.
 - Lista de prospecção no lugar do kanban como tela padrão. Kanban vira uma aba.
-- A barra lateral copia a do GIRO, com as cores do CRM.
+- A barra lateral copia a do GIRO.
+- Paleta da segunda imagem de referência (preto, claro e laranja), que substitui o preto e vermelho do CRM.
 - Instagram: ler o site da barbearia atrás do link. Sem link, a coluna fica vazia para preenchimento manual. (Proposto e não contestado.)
 
 ## Decisões minhas (corrigíveis)
 
-- **Cores:** "as nossas cores" = a identidade que o CRM já tem: fundo preto, vermelho `#df2531`, título em Mokoto/Michroma. O visual de referência é claro e azul; levo só o **layout** dele (cartões arredondados, números grandes, gráficos, tabela com etiquetas) para o tema escuro com vermelho. Se o dono quiser tema claro, troca-se o conjunto de variáveis CSS em `:root`.
-- **Barra lateral do GIRO:** painel flutuante arredondado com gradiente (preto para vinho no lugar do verde-petróleo), marca no topo com botão de recolher para uma coluna de ícones, itens agrupados com rótulo de seção em letras pequenas, item ativo em pílula cheia (vermelho), cartão de status embaixo ("N para fazer hoje") e cartão do usuário com o @ configurado. Estado recolhido guardado no navegador.
+- **Paleta:** a da imagem que o dono mandou (painel de vendas "Quantro"), no lugar do preto e vermelho atuais. Barra lateral preta `#141416` com texto cinza claro; área principal clara, fundo `#F3F3F4` e cartões brancos com cantos bem arredondados; destaque em laranja `#F5A524` (item ativo, gráficos, números em foco) com variações `#FFC857` e fundo pêssego `#FFF1E3`; botão principal preto com texto branco; um cartão de número em preto, como o de "Total Revenue" da imagem; etiquetas de status em verde, azul e laranja suaves; variação positiva em verde `#1F9D55` e negativa em vermelho `#D64545`. Os valores exatos saem das variáveis CSS em `:root` e podem ser ajustados depois de ver a tela. O título deixa de usar Mokoto/Michroma e passa para uma fonte sem serifa legível (a fonte do sistema), como na imagem.
+- **Barra lateral do GIRO:** painel flutuante arredondado, preto como na imagem de referência (no lugar do verde-petróleo), marca no topo com botão de recolher para uma coluna de ícones, itens agrupados com rótulo de seção em letras pequenas, item ativo em pílula cinza-escura com texto e ícone laranja, cartão de status embaixo ("N para fazer hoje") e cartão do usuário com o @ configurado. Estado recolhido guardado no navegador.
 - **Ordem padrão da lista:** número de avaliações, decrescente; depois nota. O cabeçalho de cada coluna reordena.
 - **WhatsApp:** "celular" quando o número normalizado (`phone.cjs`) tem DDD e nono dígito 9; "fixo" caso contrário; "sem número" se vazio. Link `wa.me` só para celular.
 - **Site:** a conferência faz uma requisição por lead, com as defesas de `urlPublica`, e registra: respondeu ou não, é só rede social/Linktree ou site próprio, link do Instagram encontrado, e data da checagem.
