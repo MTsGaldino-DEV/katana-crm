@@ -1,0 +1,75 @@
+{
+  "size": [
+    576,
+    752
+  ],
+  "out": "public/video/hero.mp4",
+  "poster": "public/images/hero-poster.webp",
+  "poster_at": 0.6,
+  "bitrate": 1100,
+  "clips": [
+    {
+      "file": "arma.mp4",
+      "src_in": 3.4,
+      "in": 0,
+      "out": 4.2,
+      "anchor": [
+        715,
+        304
+      ],
+      "zoom": [
+        1.0,
+        1.05
+      ],
+      "fade_in": 0.4
+    },
+    {
+      "file": "juri.mp4",
+      "src_in": 0.3,
+      "in": 4.2,
+      "out": 6.9,
+      "anchor": [
+        300,
+        716
+      ],
+      "zoom": [
+        1.25,
+        1.3
+      ]
+    },
+    {
+      "file": "arma.mp4",
+      "src_in": 10.3,
+      "in": 6.7,
+      "out": 12.2,
+      "anchor": [
+        740,
+        304
+      ],
+      "zoom": [
+        1.04,
+        1.0
+      ],
+      "fade_in": 0.4
+    },
+    {
+      "file": "juri.mp4",
+      "src_in": 16.0,
+      "in": 12.2,
+      "out": 15.9,
+      "anchor": [
+        400,
+        716
+      ],
+      "zoom": [
+        1.25,
+        1.31
+      ],
+      "fade_out": 0.5
+    }
+  ],
+  "flashes": [
+    4.2,
+    12.2
+  ]
+}

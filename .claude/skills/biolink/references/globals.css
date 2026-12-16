@@ -1,0 +1,464 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "lenis/dist/lenis.css";
+
+@theme inline {
+  --font-sans: var(--font-manrope);
+  --font-serif: var(--font-cormorant);
+  --font-heading: var(--font-cormorant);
+
+  --color-ink: #050505;
+  --color-ink-2: #0b0b0c;
+  --color-ink-3: #141413;
+  --color-paper: #f5f2ec;
+  --color-mute: #a8a39a;
+  --color-bronze: #b8894a;
+  --color-bronze-deep: #8a6532;
+  --color-bronze-soft: #d9c4a0;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-destructive: var(--destructive);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/* Site só em tema escuro: tokens do shadcn apontam para a paleta da marca. */
+:root {
+  color-scheme: dark;
+  --background: #050505;
+  --foreground: #f5f2ec;
+  --card: #0b0b0c;
+  --card-foreground: #f5f2ec;
+  --popover: #0b0b0c;
+  --popover-foreground: #f5f2ec;
+  --primary: #b8894a;
+  --primary-foreground: #050505;
+  --secondary: #141413;
+  --secondary-foreground: #f5f2ec;
+  --muted: #141413;
+  --muted-foreground: #a8a39a;
+  --accent: #141413;
+  --accent-foreground: #f5f2ec;
+  --destructive: #e5484d;
+  --border: rgb(245 242 236 / 0.1);
+  --input: rgb(245 242 236 / 0.16);
+  --ring: #d9a865;
+  --radius: 0.25rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply font-sans;
+    scroll-padding-top: 1.5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-ink text-paper antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: rgb(184 137 74 / 0.45);
+    color: #f5f2ec;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.lenis) {
+    scroll-behavior: smooth;
+  }
+}
+
+@layer components {
+  .text-bronze-gradient {
+    background: linear-gradient(100deg, #d9a865 0%, #b8894a 45%, #8a6532 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .eyebrow {
+    @apply flex items-center gap-3 text-[0.7rem] font-semibold tracking-[0.28em] text-bronze-soft uppercase;
+  }
+  .eyebrow::before {
+    content: "";
+    @apply h-px w-8 bg-bronze;
+  }
+
+  /* Card de vidro escuro com borda fina. */
+  .glass {
+    background: linear-gradient(180deg, rgb(20 20 19 / 0.72), rgb(11 11 12 / 0.6));
+    border: 1px solid rgb(245 242 236 / 0.08);
+  }
+
+  /* Desktop: foto do hero fundida ao salão (some nas laterais e embaixo). No mobile usa overlay de gradiente. */
+  @media (min-width: 64rem) {
+    .hero-photo-mask {
+      --mask-x: linear-gradient(to right, transparent 0%, #000 28%, #000 78%, transparent 100%);
+      --mask-y: linear-gradient(to top, transparent 0%, #000 32%);
+      -webkit-mask-image: var(--mask-x), var(--mask-y);
+      -webkit-mask-composite: source-in;
+      mask-image: var(--mask-x), var(--mask-y);
+      mask-composite: intersect;
+    }
+  }
+}
+
+/*
+  Preloader (components/preloader.tsx): a logo se monta (bloco "Logo animada"), sobe e a tela sai como cortina
+  com borda bronze, ~2,2s no total. --pre empurra a intro do hero para começar quando a cortina abre.
+  Some com prefers-reduced-motion e nas visitas seguintes da sessão (html.pre-seen).
+*/
+.preloader {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --pre: 1.45s;
+  }
+  html.pre-seen {
+    --pre: 0s;
+  }
+  html:not(.pre-seen) .preloader {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(ellipse 60% 38% at 50% 50%, rgb(184 137 74 / 0.12), transparent 70%),
+      #050505;
+    border-bottom: 1px solid rgb(184 137 74 / 0.55); /* borda da cortina, visível enquanto sobe */
+    animation: pre-out 0.7s cubic-bezier(0.76, 0, 0.24, 1) 1.5s both;
+  }
+  .pre-logo {
+    animation: pre-logo-out 0.4s cubic-bezier(0.4, 0, 1, 1) 1.45s both;
+  }
+}
+@keyframes pre-logo-out {
+  to {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+}
+@keyframes pre-out {
+  to {
+    transform: translateY(-100%);
+    visibility: hidden;
+  }
+}
+
+/*
+  Logo animada (components/logo.tsx com animated):
+  1. os dois L se constroem em sentidos opostos (haste esquerda desce, direita sobe, barras se cruzam), bicos surgem;
+  2. a espada desce, o travessão abre do centro, os pratos caem;
+  3. a balança oscila e se equilibra (momento-assinatura);
+  4. o nome é traçado letra a letra e "ADVOGADO" aparece.
+*/
+@media (prefers-reduced-motion: no-preference) {
+  .logo-anim [data-p] {
+    transform-box: fill-box;
+  }
+  .logo-anim [data-p="stem-l"] {
+    transform-origin: 50% 0;
+    animation: logo-grow-y 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .logo-anim [data-p="stem-r"] {
+    transform-origin: 50% 100%;
+    animation: logo-grow-y 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
+  }
+  .logo-anim [data-p="bar-t"] {
+    transform-origin: 100% 50%;
+    animation: logo-grow-x 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+  }
+  .logo-anim [data-p="bar-b"] {
+    transform-origin: 0 50%;
+    animation: logo-grow-x 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+  }
+  .logo-anim [data-p="beak-t"] {
+    transform-origin: 100% 0;
+    animation: logo-pop 0.4s cubic-bezier(0.2, 0, 0, 1) 0.45s both;
+  }
+  .logo-anim [data-p="beak-b"] {
+    transform-origin: 0 100%;
+    animation: logo-pop 0.4s cubic-bezier(0.2, 0, 0, 1) 0.45s both;
+  }
+  .logo-anim [data-p="sword"] {
+    animation: logo-sword 0.5s cubic-bezier(0.2, 0, 0, 1) 0.3s both;
+  }
+  .logo-anim [data-p="beam"] {
+    transform-origin: 50% 50%;
+    animation: logo-grow-x 0.35s cubic-bezier(0.2, 0, 0, 1) 0.45s both;
+  }
+  .logo-anim [data-p="pan-l"],
+  .logo-anim [data-p="pan-r"] {
+    transform-origin: 50% 0;
+    animation: logo-drop 0.35s cubic-bezier(0.2, 0, 0, 1) 0.6s both;
+  }
+  /* Pivô no centro do travessão, em coordenadas do viewBox. */
+  .logo-anim [data-p="balance"] {
+    transform-box: view-box;
+    transform-origin: 38px 26px;
+    animation: logo-balance 1s cubic-bezier(0.3, 0, 0.2, 1) 0.55s both;
+  }
+  .logo-anim [data-p="name"] path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: logo-draw 0.55s cubic-bezier(0.4, 0, 0.2, 1) both;
+    animation-delay: calc(0.35s + var(--i) * 35ms);
+  }
+  .logo-anim [data-p="role"] > g {
+    animation: logo-fade 0.4s ease-out both;
+    animation-delay: calc(0.95s + var(--i) * 30ms);
+  }
+}
+@keyframes logo-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes logo-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes logo-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+@keyframes logo-sword {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes logo-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes logo-balance {
+  0% {
+    transform: rotate(-7deg);
+  }
+  45% {
+    transform: rotate(3.5deg);
+  }
+  75% {
+    transform: rotate(-1.2deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+/* opacity 0 no início: sem ela, as junções em miter aparecem como pontos antes do traço começar. */
+@keyframes logo-draw {
+  0% {
+    opacity: 0;
+  }
+  2% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes logo-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Intro do hero em CSS puro: não espera o JS e não atrasa o LCP. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-hero] {
+    animation: hero-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: calc(var(--pre, 0s) + var(--d, 0.1s));
+  }
+  [data-hero-title] {
+    animation: hero-reveal 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: calc(var(--pre, 0s) + 0.15s);
+  }
+  [data-hero-photo] {
+    animation: hero-fade 1.6s ease-out both;
+    animation-delay: var(--pre, 0s);
+  }
+}
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes hero-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+@keyframes hero-fade {
+  from {
+    opacity: 0.35;
+  }
+}
+
+/*
+  Áreas no mobile: o card que passa pelo meio da tela ganha destaque, acompanhando a rolagem.
+  CSS nativo (scroll-driven animations); navegador sem suporte só não anima.
+  Só cor/sombra: opacity e transform ficam livres para o reveal do GSAP.
+*/
+@media (max-width: 639px) and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .area-card {
+      view-timeline: --area-card;
+      animation: area-focus linear both;
+      animation-timeline: --area-card;
+    }
+    .area-card h3 {
+      animation: area-focus-title linear both;
+      animation-timeline: --area-card;
+    }
+    .area-card > span:last-child {
+      animation: area-focus-line linear both;
+      animation-timeline: --area-card;
+    }
+  }
+}
+@keyframes area-focus {
+  0%,
+  38%,
+  62%,
+  100% {
+    background-color: var(--color-ink-2);
+    box-shadow: inset 0 0 0 transparent;
+  }
+  46%,
+  54% {
+    background-color: var(--color-ink-3);
+    box-shadow: inset 3px 0 0 var(--color-bronze);
+  }
+}
+@keyframes area-focus-title {
+  0%,
+  38%,
+  62%,
+  100% {
+    color: var(--color-paper);
+  }
+  46%,
+  54% {
+    color: var(--color-bronze-soft);
+  }
+}
+@keyframes area-focus-line {
+  0%,
+  38%,
+  62%,
+  100% {
+    scale: 0 1;
+  }
+  46%,
+  54% {
+    scale: 1 1;
+  }
+}
+
+
+/*
+  /links: o nome no hero é escrito à mão na abertura (references/assinatura.tsx). A caneta é uma máscara SVG:
+  cada traço corre do início ao fim no seu tempo; no fim a tinta inteira entra por cima para fechar frestas.
+  Sem animação (prefers-reduced-motion), o nome aparece pronto.
+*/
+.signature {
+  filter: drop-shadow(0 2px 14px rgb(5 5 5 / 0.75));
+}
+.signature text {
+  fill: var(--color-paper);
+}
+.signature .pena path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .signature .pena path {
+    stroke-dashoffset: 1;
+    animation-name: pena;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
+  .signature .tinta-final {
+    opacity: 0;
+    animation: tinta-final 0.3s ease-out forwards;
+  }
+}
+@keyframes pena {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes tinta-final {
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+  /links: botão fixo na zona do polegar. Só existe onde há animação ligada à rolagem: entra depois de
+  ~1 tela (quando o botão do hero já saiu de vista). Sem suporte, fica oculto e valem os botões da página.
+*/
+.thumb-cta {
+  display: none;
+}
+@supports (animation-timeline: scroll()) {
+  .thumb-cta {
+    display: inline-flex;
+    position: fixed;
+    z-index: 40;
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    left: 50%;
+    width: min(440px, calc(100% - 2.5rem));
+    animation: thumb-cta-in linear both;
+    animation-timeline: scroll(root);
+    animation-range: 85vh 105vh;
+  }
+}
+@keyframes thumb-cta-in {
+  from {
+    opacity: 0;
+    translate: -50% 140%;
+  }
+  to {
+    opacity: 1;
+    translate: -50% 0;
+  }
+}
