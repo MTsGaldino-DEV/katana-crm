@@ -159,7 +159,7 @@ code{background:var(--fundo);border-radius:6px;padding:1px 6px}
 /* ficha */
 dialog{border:0;color:var(--texto);background:var(--cartao)}
 dialog::backdrop{background:rgba(17,17,17,.5)}
-#ficha{margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(520px,100vw);border-left:4px solid var(--laranja);padding:24px;border-radius:22px 0 0 22px;overflow-y:auto}
+#ficha{margin:auto;max-height:90vh;width:min(640px,calc(100vw - 32px));border-top:4px solid var(--laranja);padding:24px;border-radius:22px;overflow-y:auto;box-shadow:0 24px 60px rgba(17,17,17,.35)}
 #ficha h2{min-width:0}
 #ficha label{margin-top:14px}
 #ficha .row{margin:12px 0}
