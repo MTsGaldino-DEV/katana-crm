@@ -27,13 +27,15 @@ Título de efeito no hero ("Preso. Intimado. Investigado.") foi rejeitado pelo c
 
 ## Passo a passo
 
+0. **Ler `LICOES.md`**: são as correções do usuário em páginas anteriores. Valem como regra, acima dos exemplos de `references/`.
 1. **Coletar** (pedir de uma vez): nome, profissão, Instagram, número do WhatsApp com DDD, site, endereço, registro profissional, alcance do atendimento, as situações que levam o cliente a chamar, números reais, logo, fotos e vídeos.
 2. **Referências**: ler as que o usuário mandar antes de desenhar. Base do método PróLINK (Rafael Takehara): coluna de 480px; poucas opções (lei de Hick); um único elemento que destoa (cartão) contra a cegueira de banner; um pequeno compromisso antes do WhatsApp (escolher a situação), para evitar o ciclo "clicou, perguntou o preço, sumiu"; alvos grandes na zona do polegar; UTM; abrir na hora.
 3. **Montar** a rota `/links` no projeto do cliente (ou projeto Next novo). Se houver `AGENTS.md`, ler o que ele manda antes de codar. Dependências do exemplo: `references/site.ts` (dados e `whatsappUrl`), `references/icons.tsx`, `references/globals.css` (tokens de cor, `hero-fade`, `hero-rise`, `.signature` com a caneta, `.thumb-cta`), `references/assinatura.tsx` e um componente `Logo`.
 4. **Assinatura**: refazer o percurso da caneta para o nome do cliente (seção abaixo).
 5. **Vídeo do hero**, se houver filmagem (abaixo).
 6. **Conferir**: typecheck, lint, quadros da assinatura e captura em 390x844. Esperar 4 s antes da captura (o hero entra com atraso e a assinatura leva ~3,5 s) e rolar ao topo.
-7. **Entregar** dizendo o que falta o cliente confirmar.
+7. **Revisão crítica antes de entregar**: conferir a página contra `LICOES.md` e contra a tabela de blocos, e listar no que ela ainda é fraca (genérica, sem dado real, parecida demais com o exemplo). Não entregar como "pronta" o que você mesmo vê fraco.
+8. **Entregar** dizendo o que falta o cliente confirmar e as fraquezas da revisão.
 
 ## Assinatura escrita à mão
 
@@ -116,6 +118,21 @@ Diferenças de uma prévia para a página final:
 - Cores: o `PreviaShell` aceita `cores` (`--color-ink`, `-ink-2`, `-ink-3`, `-gold`, `-gold-soft`, `-gold-deep`); tire a paleta do logo/perfil da barbearia. `gold` é a cor de ação, `gold-soft` a de realce.
 - Tokens, fontes (`font-display` Fraunces, `font-script` Mrs Saint Delafield) e animações (`hero-rise`, `reveal`, `.thumb-cta`, `.catalogo`, `.pole`, `.eq`) já existem no projeto; não mexa em `globals.css`, `layout.tsx` nem em `components/`.
 - Dado que falta (preço, horário, barbeiro, ano de fundação) fica fora da página e vai em `naoAchado`; o que você supôs vai em `suposto`.
+
+## Evolução da skill
+
+O usuário monta os sites usando esta skill e adapta o resultado. As adaptações são o sinal de qualidade: a skill evolui a partir delas, não de opinião.
+
+Quando o usuário trouxer uma página adaptada (caminho do projeto, diff ou "ajustei X"), ou pedir `/biolink aprender`:
+
+1. **Comparar** a página final com o que a skill geraria (`references/page-template.tsx` ou `references/barbearia/`). Ler o diff de verdade: estrutura, textos, cores, componentes, CSS, o que foi removido.
+2. **Separar** o que é preferência do cliente daquele site (marca, texto, foto) do que é padrão de qualidade (ordem de blocos, tamanho de alvo, hierarquia, animação, copy). Só o segundo vira lição; na dúvida, perguntar uma vez.
+3. **Registrar** em `LICOES.md` no formato do arquivo: gerado, ajustado, regra, onde, vezes. Se a lição já existe, soma em `Vezes` em vez de duplicar.
+4. **Promover** com `Vezes` >= 2, ou na hora se o usuário disser que vale sempre: editar `SKILL.md` ou `references/`, e se a página adaptada ficou melhor que a referência, guardar uma cópia em `references/` (como `references/barbearia/`) e apontar para ela. Marcar a lição como **promovida**.
+5. **Contradição**: regra nova que desfaz uma antiga troca a antiga (não empilha) e anota o motivo.
+6. **Mostrar** ao usuário o que mudou na skill (uma linha por lição) para ele aprovar ou desfazer.
+
+Esta cópia (`.claude/skills/biolink` neste repositório) é a canônica. Depois de evoluir, copiar para `~/.claude/skills/biolink` para valer em outros projetos.
 
 ## Armadilhas conhecidas
 
