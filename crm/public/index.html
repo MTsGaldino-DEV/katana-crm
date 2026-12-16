@@ -4,16 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Órion</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Open+Sans:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <aside>
-  <div class="marca">ÓRION<i></i></div>
-  <button data-t="inicio" aria-current="page">Início</button>
-  <button data-t="captura">Captura de leads</button>
-  <button data-t="leads">Leads</button>
-  <button data-t="config" class="cfg">Configurações</button>
+  <div class="topo-lateral">
+    <div class="marca"><span class="logo">Ó</span><span class="rotulo">RION</span></div>
+    <button id="menu-recolher" aria-label="Recolher menu" title="Recolher menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+  </div>
+  <nav>
+    <p class="grupo">Menu</p>
+    <button data-t="inicio" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Início</span></button>
+    <button data-t="captura"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Captura de leads</span></button>
+    <button data-t="leads"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.2.6 3.5 2.4 3.5 5"/></svg><span>Leads</span></button>
+    <p class="grupo">Sistema</p>
+    <button data-t="config"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8M20 6h0M4 12h2M14 12h6M4 18h10M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span>Configurações</span></button>
+  </nav>
+  <div class="rodape-lateral">
+    <div class="cartao-menu"><i class="ponto"></i><span id="menu-status"></span></div>
+    <div class="cartao-menu"><span class="avatar" id="menu-avatar"></span><span id="menu-usuario"></span></div>
+  </div>
 </aside>
 
 <main>
@@ -53,22 +63,26 @@
 
   <section id="leads">
     <div class="topo">
-      <div><h1>Leads</h1><p>Arraste o cartão ou clique para abrir a ficha.</p></div>
-      <div class="row">
-        <div class="seg" id="fase">
-          <button data-f="" aria-pressed="true">Todos</button>
-          <button data-f="preparo" aria-pressed="false">Preparo</button>
-          <button data-f="venda" aria-pressed="false">Venda</button>
-          <button data-f="fim" aria-pressed="false">Encerrados</button>
-        </div>
-        <div class="seg" id="modo">
-          <button data-m="kanban" aria-pressed="true">Kanban</button>
-          <button data-m="lista" aria-pressed="false">Lista</button>
-        </div>
+      <div><h1>Leads</h1><p>Do que mais tem avaliações no Google para o que menos tem. Clique na linha para abrir a ficha.</p></div>
+      <div class="seg" id="modo">
+        <button data-m="lista" aria-pressed="true">Lista</button>
+        <button data-m="kanban" aria-pressed="false">Kanban</button>
       </div>
     </div>
-    <div class="kanban" id="kanban"></div>
-    <div class="panel scroll" id="lista" hidden></div>
+    <div class="seg abas" id="fase">
+      <button data-f="" aria-pressed="true">Todos <span class="n"></span></button>
+      <button data-f="preparo" aria-pressed="false">Preparo <span class="n"></span></button>
+      <button data-f="venda" aria-pressed="false">Venda <span class="n"></span></button>
+      <button data-f="fim" aria-pressed="false">Encerrados <span class="n"></span></button>
+    </div>
+    <div class="filtros" id="filtros">
+      <input id="busca" type="search" placeholder="Buscar por nome ou endereço" aria-label="Buscar por nome ou endereço" maxlength="100">
+      <button class="pilula" data-filtro="whatsapp" aria-pressed="false">Com WhatsApp</button>
+      <button class="pilula" data-filtro="site" aria-pressed="false">Com site</button>
+      <button class="pilula" data-filtro="instagram" aria-pressed="false">Com Instagram</button>
+    </div>
+    <div class="kanban" id="kanban" hidden></div>
+    <div class="panel scroll" id="lista"></div>
   </section>
 
   <section id="config">

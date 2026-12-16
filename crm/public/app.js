@@ -46,6 +46,7 @@ const rotuloStatus = (id) => estado.statuses.find((s) => s.id === id)?.label ?? 
 let estado = { statuses: [], motivos: [] };
 let leads = [];
 let resumo = null;
+let instagramDoDono = '';
 
 // Pergunta o motivo da perda; devolve o motivo ou null se a pessoa cancelar.
 function pedirMotivo() {
@@ -77,16 +78,26 @@ function irPara(tela) {
 async function recarregar() {
   try {
     if (!estado.statuses.length) estado = await api('/api/estado');
-    const [novoResumo, lista] = await Promise.all([api('/api/inicio'), api('/api/leads')]);
+    const [novoResumo, lista, configuracao] = await Promise.all([api('/api/inicio'), api('/api/leads'), api('/api/config')]);
     resumo = novoResumo;
+    instagramDoDono = configuracao.config.instagram ?? '';
     leads = lista.leads;
     if (lista.warnings?.length) aviso(lista.warnings.join(' '));
   } catch (erro) {
     aviso(erro.message);
     return;
   }
+  pintarMenu();
   pintarInicio();
   pintarLeads();
+}
+
+// Cartões do pé da barra lateral: quantas tarefas hoje e o @ do dono (ou o convite para configurar).
+function pintarMenu() {
+  const tarefas = resumo?.hoje.length ?? 0, usuario = instagramDoDono.replace(/^@/, '').trim();
+  $('#menu-status').textContent = tarefas ? `${tarefas} para fazer hoje` : 'Tudo em dia';
+  $('#menu-usuario').textContent = usuario ? `@${usuario}` : 'Configure seu @';
+  $('#menu-avatar').textContent = (usuario || '?').charAt(0).toUpperCase();
 }
 
 const CAMADAS = [
@@ -139,8 +150,14 @@ function pintarInicio() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const lateral = $('aside');
+  lateral.classList.toggle('recolhido', localStorage.getItem('crm.menu') === 'recolhido');
+  $('#menu-recolher').onclick = () => {
+    const recolhido = lateral.classList.toggle('recolhido');
+    localStorage.setItem('crm.menu', recolhido ? 'recolhido' : 'aberto');
+  };
   $$('aside button[data-t]').forEach((b) => { b.onclick = () => irPara(b.dataset.t); });
   recarregar();
 });
 
-Object.assign(window, { api, el, irPara, recarregar, aviso, mudarStatus, pedirMotivo });
+Object.assign(window, { api, el, irPara, recarregar, aviso, mudarStatus, pedirMotivo, pintarMenu });

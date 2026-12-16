@@ -38,6 +38,7 @@ async function abrirUi(t, leads, { largura = 1280, servidor = {} } = {}) {
   return { page, erros, base: `http://127.0.0.1:${server.address().port}` };
 }
 const irParaLeads = (page) => page.click('aside button[data-t=leads]');
+const irParaKanban = async (page) => { await irParaLeads(page); await page.click('#modo button[data-m=kanban]'); };
 const cartoes = (page, status) => page.locator(`.col[data-s="${status}"] .lead`);
 // O kanban rola para o lado; dragAndDrop do Playwright rola o destino para a vista antes de começar o arrasto
 // e o navegador não inicia o drag. Aqui o arrasto começa na origem e só depois o destino é trazido para a vista.
@@ -56,7 +57,7 @@ const arrastarParaPerdido = (page) => arrastar(page, '.col[data-s="avaliar"] .le
 
 test('aprovar pela ficha move o cartão para Criar biolink', async (t) => {
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')]);
-  await irParaLeads(page);
+  await irParaKanban(page);
   assert.equal(await cartoes(page, 'avaliar').count(), 1);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
@@ -71,7 +72,7 @@ test('aprovar pela ficha move o cartão para Criar biolink', async (t) => {
 test('nome com HTML aparece como texto e não executa', async (t) => {
   const nome = '<img src=x onerror="window.__xss=1"><b>negrito</b>';
   const { page, erros } = await abrirUi(t, [doMaps(nome, 'b', { site: 'javascript:window.__xss=2' })]);
-  await irParaLeads(page);
+  await irParaKanban(page);
   const cartao = cartoes(page, 'avaliar').first();
   assert.equal(await cartao.locator('b').textContent(), nome);
   assert.equal(await page.locator('.lead img, #kanban img').count(), 0);
@@ -87,7 +88,7 @@ test('nome com HTML aparece como texto e não executa', async (t) => {
 
 test('arrastar para Perdido pede o motivo', async (t) => {
   const { page, erros, base } =await abrirUi(t, [doMaps('Barbearia Um', 'a')]);
-  await irParaLeads(page);
+  await irParaKanban(page);
   await arrastarParaPerdido(page);
   const motivo = page.locator('#motivo');
   await motivo.waitFor({ state: 'visible' });
@@ -107,7 +108,7 @@ test('arrastar para Perdido pede o motivo', async (t) => {
 
 test('observações salvas e aviso quando a ficha mudou em outra aba', async (t) => {
   const { page, erros, base } = await abrirUi(t, [doMaps('Barbearia Um', 'a')]);
-  await irParaLeads(page);
+  await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha textarea').fill('primeira nota');
   await page.locator('#ficha button', { hasText: 'Salvar observações' }).click();
@@ -130,7 +131,7 @@ test('em 390px de largura a página não rola para o lado', async (t) => {
   const larguras = () => page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   const cabe = async (onde) => { const [scroll, janela] = await larguras(); assert.ok(scroll <= janela, `${onde}: ${scroll} > ${janela}`); };
   await cabe('início');
-  await irParaLeads(page);
+  await irParaKanban(page);
   await cabe('kanban');
   await page.click('#modo button[data-m=lista]');
   await cabe('lista');
@@ -141,7 +142,7 @@ test('em 390px de largura a página não rola para o lado', async (t) => {
 
 test('descartar e voltar para avaliar pela ficha', async (t) => {
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')]);
-  await irParaLeads(page);
+  await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Descartar' }).click();
   await page.locator('#ficha button', { hasText: 'Voltar para avaliar' }).click();
@@ -183,7 +184,7 @@ test('captura mostra andamento e os leads novos aparecem em Avaliar', async (t) 
   assert.equal(await page.locator('#cap-iniciar').isDisabled(), false);
   const linha = page.locator('#cap-tabela tr', { hasText: 'Barbearia em Governador Valadares' });
   assert.match(await linha.textContent(), /Google Maps/);
-  await irParaLeads(page);
+  await irParaKanban(page);
   assert.equal(await cartoes(page, 'avaliar').count(), 2);
   assert.match(await cartoes(page, 'avaliar').first().textContent(), /Barbearia/);
   assert.equal(await page.locator('#kanban img').count(), 0);
@@ -301,7 +302,7 @@ test('questionário envia os links acrescentados', async (t) => {
   const recebidos = [];
   const criador = { criar: async (id, dados) => { recebidos.push(dados); }, ajustar: async () => {} };
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso } });
-  await irParaLeads(page);
+  await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
   await page.locator('#ficha button', { hasText: 'Criar biolink' }).waitFor();
@@ -327,7 +328,7 @@ test('questionário envia os links acrescentados', async (t) => {
 
 test('link inválido no questionário mostra o erro e mantém o que foi digitado', async (t) => {
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador: { criar: async () => {}, ajustar: async () => {} }, instagram: instagramFalso } });
-  await irParaLeads(page);
+  await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
   await page.fill('#q-instagram', '@mk');
@@ -356,7 +357,7 @@ test('revisão mostra a prévia, o que não foi achado e aceita pedido de ajuste
     ajustar: async (id, dados) => { ajustes.push(dados.texto); await portao; await store.setStatus(id, 'revisar', { sistema: true }); },
   });
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso, raiz } });
-  await irParaLeads(page);
+  await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
   await page.fill('#q-instagram', '@mk');
@@ -390,7 +391,7 @@ test('botão do Instagram copia a mensagem e Enviei anda o status', async (t) =>
   const { page, erros, base } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso } });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
   await page.context().route(/^https:\/\/ig\.me\//, (rota) => rota.abort()); // a aba do Instagram não precisa abrir de verdade
-  await irParaLeads(page);
+  await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
   await page.fill('#q-instagram', '@mk');
@@ -408,5 +409,100 @@ test('botão do Instagram copia a mensagem e Enviei anda o status', async (t) =>
   await page.locator('#ficha button', { hasText: 'Enviei pelo Instagram' }).click();
   await page.locator('#ficha .pill', { hasText: 'Abordado' }).waitFor();
   assert.match(await page.locator('#ficha textarea[aria-label="Mensagem pronta"]').inputValue(), /previas\.pages\.dev\/mk/);
+  assert.deepEqual(erros, []);
+});
+
+// ---- Lista de prospecção e barra lateral ----
+const quatro = () => [
+  doMaps('Alfa A', 'a', { avaliacoes: 10, nota: 4.1, telefone: '(33) 98100-0001' }),
+  doMaps('Bravo B', 'b', { avaliacoes: 300, nota: 4.8, telefone: '(33) 98100-0002' }),
+  doMaps('Charlie C', 'c', { telefone: '(33) 3271-0003' }),
+  doMaps('Delta D', 'd', { avaliacoes: 50, nota: 4.5, telefone: null, site: 'https://d.com' }),
+];
+const nomesDaLista = (page) => page.locator('#lista tr[data-id] td:first-child b').allTextContents();
+const abrirLista = async (t, extras) => {
+  const ui = await abrirUi(t, quatro(), extras);
+  await irParaLeads(ui.page);
+  await ui.page.locator('#lista table').waitFor();
+  return ui;
+};
+
+test('Leads abre na lista, ordenada por avaliações, e sem avaliações mostra traço', async (t) => {
+  const { page, erros } = await abrirLista(t);
+  assert.equal(await page.locator('#modo button[data-m=lista]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#kanban').isHidden(), true);
+  assert.deepEqual(await nomesDaLista(page), ['Bravo B', 'Delta D', 'Alfa A', 'Charlie C']);
+  assert.equal((await page.locator('#lista tr[data-id]').nth(3).locator('td.aval').textContent()).trim(), '—');
+  assert.match(await page.locator('#lista tr[data-id]').first().locator('td.aval').textContent(), /4,8.*300/);
+  assert.deepEqual(erros, []);
+});
+
+test('ordenar pelo nome e inverter, buscar e filtrar por pílulas', async (t) => {
+  const { page, erros } = await abrirLista(t);
+  await page.click('th button[data-ordem=nome]');
+  assert.deepEqual(await nomesDaLista(page), ['Alfa A', 'Bravo B', 'Charlie C', 'Delta D']);
+  await page.click('th button[data-ordem=nome]');
+  assert.deepEqual(await nomesDaLista(page), ['Delta D', 'Charlie C', 'Bravo B', 'Alfa A']);
+  await page.click('th button[data-ordem=avaliacoes]');
+  assert.deepEqual(await nomesDaLista(page), ['Bravo B', 'Delta D', 'Alfa A', 'Charlie C']);
+  await page.click('th button[data-ordem=avaliacoes]'); // menos avaliações primeiro; sem avaliações continua por último
+  assert.deepEqual(await nomesDaLista(page), ['Alfa A', 'Delta D', 'Bravo B', 'Charlie C']);
+
+  await page.fill('#busca', 'bravo');
+  assert.deepEqual(await nomesDaLista(page), ['Bravo B']);
+  assert.equal((await page.locator('#fase button[data-f=""] .n').textContent()).trim(), '1');
+  await page.fill('#busca', 'zzz');
+  assert.match(await page.locator('#lista').textContent(), /Nenhum lead com esses filtros/);
+  await page.fill('#busca', '');
+
+  await page.click('button[data-filtro=site]');
+  assert.deepEqual(await nomesDaLista(page), ['Delta D']);
+  await page.click('button[data-filtro=site]');
+  await page.click('button[data-filtro=whatsapp]');
+  assert.deepEqual(await nomesDaLista(page), ['Alfa A', 'Bravo B']);
+  assert.equal(await page.locator('button[data-filtro=whatsapp]').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(erros, []);
+});
+
+test('clicar na linha abre a ficha e o Kanban continua disponível', async (t) => {
+  const { page, erros } = await abrirLista(t);
+  await page.locator('#lista tr[data-id]', { hasText: 'Bravo B' }).click();
+  assert.equal(await page.locator('#f-nome').textContent(), 'Bravo B');
+  await page.locator('#ficha button', { hasText: 'Fechar' }).click();
+  await page.click('#modo button[data-m=kanban]');
+  assert.equal(await page.locator('#kanban .col').first().isVisible(), true);
+  assert.equal(await page.locator('#lista').isHidden(), true);
+  assert.deepEqual(erros, []);
+});
+
+test('WhatsApp só vira link para celular e o Instagram aparece como @usuário', async (t) => {
+  const leads = [
+    doMaps('Com Insta', 'i', { telefone: '(33) 98100-0009', instagram: 'https://www.instagram.com/barbearia.i/' }),
+    doMaps('Com script', 'j', { telefone: '(33) 3271-0000', instagram: 'javascript:alert(1)' }),
+  ];
+  const { page, erros } = await abrirUi(t, leads);
+  await irParaLeads(page);
+  const insta = page.locator('#lista tr[data-id]', { hasText: 'Com Insta' });
+  assert.equal(await insta.locator('a[href^="https://wa.me/55"]').count(), 1);
+  assert.match(await insta.textContent(), /@barbearia\.i/);
+  const script = page.locator('#lista tr[data-id]', { hasText: 'Com script' });
+  assert.equal(await script.locator('a').count(), 0); // fixo sem link; javascript: sem link
+  assert.match(await script.textContent(), /fixo/);
+  assert.deepEqual(erros, []);
+});
+
+test('barra lateral recolhe, lembra o estado e mostra o @ do dono', async (t) => {
+  const { page, erros, base } = await abrirUi(t, quatro());
+  assert.equal((await page.locator('#menu-usuario').textContent()).trim(), 'Configure seu @');
+  await page.click('#menu-recolher');
+  assert.equal(await page.locator('aside.recolhido').count(), 1);
+  const r = await page.request.put(`${base}/api/config`, { data: { instagram: '@barbeiro' }, headers: { origin: base } });
+  assert.equal(r.status(), 200);
+  await page.reload();
+  await page.waitForSelector('aside.recolhido');
+  await page.waitForFunction(() => document.querySelector('#menu-usuario').textContent.includes('@barbeiro'));
+  await page.click('#menu-recolher');
+  assert.equal(await page.locator('aside.recolhido').count(), 0);
+  assert.match(await page.locator('#menu-status').textContent(), /\S/);
   assert.deepEqual(erros, []);
 });

@@ -40,7 +40,10 @@ async function carregarConfig() {
 async function salvarConfig(patch) {
   const alvo = $('#cfg-aviso');
   try {
-    pintarConfig((await api('/api/config', { method: 'PUT', body: patch })).config);
+    const { config } = await api('/api/config', { method: 'PUT', body: patch });
+    pintarConfig(config);
+    instagramDoDono = config.instagram ?? '';
+    pintarMenu();
     aviso('Alterações salvas.', true, alvo);
   } catch (erro) { aviso(erro.message, false, alvo); }
 }
