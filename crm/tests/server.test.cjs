@@ -585,3 +585,40 @@ test('ao terminar uma captura, os leads novos são conferidos sozinhos', async (
   assert.ok(chamadas.includes('Barbearia Dois'));
   assert.ok((await json('/api/leads')).corpo.leads.every((lead) => lead.conferencia));
 });
+
+test('início traz WhatsApp, entrada, captados no mês e por semana', async (t) => {
+  const { json, enviar, dataDir } = await abrir(t, { semente: false });
+  const diasAtras = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  const mesDe = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(iso)).slice(0, 7);
+  const antes = (mes) => { const [a, m] = mes.split('-').map(Number); return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`; };
+  const datas = [diasAtras(0), diasAtras(8), diasAtras(40)];
+  await fs.mkdir(path.join(dataDir, 'capturas'));
+  await fs.writeFile(path.join(dataDir, 'capturas', 'maps-datas.json'), JSON.stringify({ consulta: 'x', leads: [
+    { ...doMaps('Hoje', 'hh'), capturado_em: datas[0] },
+    { ...doMaps('Semana passada', 'ss'), telefone: '(33) 3271-0000', capturado_em: datas[1] },
+    { ...doMaps('Antiga', 'aa'), capturado_em: datas[2] },
+  ] }));
+  const { corpo: { leads } } = await json('/api/leads');
+  const antiga = leads.find((lead) => lead.nome === 'Antiga');
+  assert.equal((await enviar('PATCH', `/api/leads/${antiga.id}`, { status: 'cliente' })).status, 200);
+
+  const { corpo: inicio } = await json('/api/inicio');
+  assert.equal(inicio.comWhatsapp, 2);
+  assert.equal(inicio.entradaCents, 19700);
+  assert.equal(inicio.receitaCents, 2990);
+  assert.deepEqual(inicio.porSemana, [0, 0, 1, 0, 0, 0, 1, 1]);
+  const hoje = mesDe(datas[0]);
+  assert.deepEqual(inicio.captados, {
+    mes: datas.filter((d) => mesDe(d) === hoje).length, anterior: datas.filter((d) => mesDe(d) === antes(hoje)).length,
+  });
+});
+
+test('início não quebra com data de captura inválida', async (t) => {
+  const { json, dataDir } = await abrir(t, { semente: false });
+  await fs.mkdir(path.join(dataDir, 'capturas'));
+  await fs.writeFile(path.join(dataDir, 'capturas', 'maps-ruim.json'), JSON.stringify({ consulta: 'x', leads: [{ ...doMaps('Data ruim', 'dd'), capturado_em: 'ontem' }] }));
+  const { status, corpo } = await json('/api/inicio');
+  assert.equal(status, 200);
+  assert.equal(corpo.leads, 1);
+  assert.deepEqual(corpo.porSemana, Array(8).fill(0));
+});

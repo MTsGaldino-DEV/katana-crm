@@ -80,10 +80,22 @@ function createServer({
     const { leads } = await store.listLeads();
     const porStatus = Object.fromEntries(STATUSES.map((s) => [s.id, leads.filter((l) => l.status === s.id).length]));
     const clientes = leads.filter((l) => l.status === 'cliente');
+    const hoje = dataSP(new Date().toISOString()), mes = hoje.slice(0, 7);
+    const mesAnterior = dataSP(new Date(Date.parse(`${mes}-01`) - 86400000).toISOString()).slice(0, 7);
+    const porSemana = Array(8).fill(0); // o último é a semana que termina hoje; cada semana são 7 dias
+    const diaDe = (iso) => { try { return dataSP(iso); } catch { return ''; } }; // data de captura ruim não derruba o Início
+    for (const lead of leads) {
+      const semanasAtras = Math.floor((Date.parse(hoje) - Date.parse(diaDe(lead.capturadoEm))) / 86400000 / 7);
+      if (semanasAtras >= 0 && semanasAtras < 8) porSemana[7 - semanasAtras]++;
+    }
+    const captadosEm = (referencia) => leads.filter((l) => diaDe(l.capturadoEm).startsWith(referencia)).length;
     return {
       leads: leads.length, previas: leads.filter((l) => l.publicUrl).length, clientes: clientes.length,
       receitaCents: clientes.reduce((soma, l) => soma + (l.mensalidadeCents ?? 0), 0),
-      porStatus, hoje: tarefasDeHoje(leads, dataSP(new Date().toISOString())),
+      entradaCents: clientes.reduce((soma, l) => soma + (l.entradaCents ?? 0), 0),
+      comWhatsapp: leads.filter((l) => l.telefoneTipo === 'celular').length,
+      captados: { mes: captadosEm(mes), anterior: captadosEm(mesAnterior) }, porSemana,
+      porStatus, hoje: tarefasDeHoje(leads, hoje),
     };
   }
 
