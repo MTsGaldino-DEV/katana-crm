@@ -533,9 +533,9 @@ if (require.main === module) {
   const porta = Number(process.env.PORT || 3200);
   if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error('PORT inválida.');
   const server = createServer({ osm: require('./lib/osm.cjs').createOsm() });
-  server.on('error', (erro) => { console.error('Não foi possível iniciar o CRM:', erro.message); process.exitCode = 1; });
+  server.on('error', (erro) => { console.error('Não foi possível iniciar o Órion:', erro.message); process.exitCode = 1; });
   server.listen(porta, '127.0.0.1', () => {
-    console.log(`CRM disponível em http://127.0.0.1:${porta}`);
+    console.log(`Órion disponível em http://127.0.0.1:${porta}`);
     server.iniciarCriacao().catch((erro) => console.error('Criação do biolink indisponível:', erro.message));
   });
 }

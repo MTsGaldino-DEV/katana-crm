@@ -84,7 +84,7 @@ test('depois de reiniciar, o que rodava fica como interrompido', async (t) => {
   await depois.retomar();
   await depois.ocioso();
   assert.equal(depois.situacao('a').estado, 'falhou');
-  assert.equal(depois.situacao('a').erro, 'Interrompida: o CRM foi fechado.');
+  assert.equal(depois.situacao('a').erro, 'Interrompida: o Órion foi fechado.');
   assert.deepEqual(depois.situacao('a').dados ?? {}, { nome: 'MK' });
   assert.deepEqual(feitos, ['b']); // o que estava na fila segue
   assert.equal(depois.situacao('b').estado, 'pronto');

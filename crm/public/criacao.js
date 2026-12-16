@@ -10,7 +10,7 @@ const campoTexto = (valor, maxlength = 300) => Object.assign(el('input'), { valu
 async function enviarAnexo(lead, arquivo) {
   let resposta;
   try { resposta = await fetch(`/api/leads/${lead.id}/anexos/${encodeURIComponent(arquivo.name)}`, { method: 'PUT', body: arquivo }); }
-  catch { throw new Error('Não foi possível falar com o CRM. Confira se ele está aberto.'); }
+  catch { throw new Error('Não foi possível falar com o Órion. Confira se ele está aberto.'); }
   const dados = await resposta.json().catch(() => null);
   if (!resposta.ok) throw new Error(`${arquivo.name}: ${dados?.error || 'não foi possível enviar.'}`);
   return dados.anexos;

@@ -1,8 +1,8 @@
-CRM de biolink: capta barbearias, acompanha cada uma até virar cliente e guarda tudo no seu computador. Escuta só em `127.0.0.1`.
+Órion, o CRM de biolink: capta barbearias, acompanha cada uma até virar cliente e guarda tudo no seu computador. Escuta só em `127.0.0.1`.
 
 ## Como iniciar
 
-Dê dois cliques em `crm\iniciar.cmd` e abra http://127.0.0.1:3200. A janela precisa ficar aberta enquanto você usa o CRM. Para usar outra porta, defina `PORT` antes de iniciar (por exemplo, `set PORT=3300` no prompt e depois `node server.cjs` dentro de `crm`).
+Dê dois cliques em `crm\iniciar.cmd` e abra http://127.0.0.1:3200. A janela precisa ficar aberta enquanto você usa o Órion. Para usar outra porta, defina `PORT` antes de iniciar (por exemplo, `set PORT=3300` no prompt e depois `node server.cjs` dentro de `crm`).
 
 ## Onde ficam os dados
 
@@ -17,7 +17,7 @@ npx wrangler@4 login
 npx wrangler@4 pages project create NOME-DO-PROJETO --production-branch main
 ```
 
-Depois, em **Configurações**, preencha seu @ do Instagram, o nome do projeto e o endereço publicado (`https://NOME-DO-PROJETO.pages.dev`). O botão **Publicar** da revisão compila o site, envia só as prévias em andamento e passa o lead para Enviar prospecção. `POST /api/republicar` refaz o site sem acrescentar ninguém, para tirar do ar quem saiu da lista. O login da Cloudflare fica com o `wrangler`; o CRM nunca vê a senha.
+Depois, em **Configurações**, preencha seu @ do Instagram, o nome do projeto e o endereço publicado (`https://NOME-DO-PROJETO.pages.dev`). O botão **Publicar** da revisão compila o site, envia só as prévias em andamento e passa o lead para Enviar prospecção. `POST /api/republicar` refaz o site sem acrescentar ninguém, para tirar do ar quem saiu da lista. O login da Cloudflare fica com o `wrangler`; o Órion nunca vê a senha.
 
 ## Fonte do título
 

@@ -19,7 +19,7 @@ async function api(url, opcoes = {}) {
       ...resto, headers: { 'Content-Type': 'application/json', ...resto.headers }, body: JSON.stringify(body),
     });
   } catch {
-    throw new Error('Não foi possível falar com o CRM. Confira se ele está aberto.');
+    throw new Error('Não foi possível falar com o Órion. Confira se ele está aberto.');
   }
   const dados = await resposta.json().catch(() => null);
   if (!resposta.ok) throw Object.assign(new Error(dados?.error || 'Não foi possível concluir a operação.'), { status: resposta.status });

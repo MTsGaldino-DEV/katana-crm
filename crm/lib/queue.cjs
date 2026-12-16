@@ -95,7 +95,7 @@ function createQueue(dataDir, executores) {
     async retomar() {
       await garantir();
       const interrompidos = itens.filter((i) => i.estado === 'rodando');
-      for (const item of interrompidos) Object.assign(item, { estado: 'falhou', erro: 'Interrompida: o CRM foi fechado.' });
+      for (const item of interrompidos) Object.assign(item, { estado: 'falhou', erro: 'Interrompida: o Órion foi fechado.' });
       await salvar();
       acordar();
       return interrompidos.map(({ tipo, leadId, dados }) => ({ tipo, leadId, dados }));

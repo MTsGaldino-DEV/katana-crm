@@ -1,4 +1,4 @@
-// Telas do CRM no Chromium sem janela, contra o servidor real em porta 0 e pasta temporária.
+// Telas do Órion no Chromium sem janela, contra o servidor real em porta 0 e pasta temporária.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
