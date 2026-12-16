@@ -506,3 +506,45 @@ test('barra lateral recolhe, lembra o estado e mostra o @ do dono', async (t) =>
   assert.match(await page.locator('#menu-status').textContent(), /\S/);
   assert.deepEqual(erros, []);
 });
+
+// ---- Início ----
+const mesPassado = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 15, 15)).toISOString(); };
+const tresLeads = () => [
+  doMaps('Alfa', 'a', { capturado_em: new Date().toISOString(), telefone: '(33) 98100-0001' }),
+  doMaps('Bravo', 'b', { capturado_em: new Date().toISOString(), telefone: '(33) 3271-0002' }),
+  doMaps('Charlie', 'c', { capturado_em: mesPassado(), telefone: '(33) 98100-0003' }),
+];
+
+test('início mostra os quatro cartões, o gráfico por semana e a rosca do funil', async (t) => {
+  const { page, erros, base } = await abrirUi(t, tresLeads());
+  const { leads } = await (await page.request.get(`${base}/api/leads`)).json();
+  const alfa = leads.find((lead) => lead.nome === 'Alfa');
+  assert.equal((await page.request.patch(`${base}/api/leads/${alfa.id}`, { data: { status: 'aceitou' }, headers: { origin: base } })).status(), 200);
+  await page.reload();
+  await page.locator('#numeros .cartao').first().waitFor();
+
+  const cartoes = page.locator('#numeros .cartao');
+  assert.equal(await cartoes.count(), 4);
+  assert.match(await cartoes.first().getAttribute('class'), /preto/);
+  assert.match(await cartoes.nth(0).textContent(), /Leads captados/);
+  assert.match(await cartoes.nth(0).textContent(), /3/);
+  assert.match(await cartoes.nth(0).locator('.delta').textContent(), /\+100%/); // 2 neste mês contra 1 no anterior
+  assert.match(await cartoes.nth(1).textContent(), /Com WhatsApp.*2|2.*Com WhatsApp/s);
+  assert.match(await cartoes.nth(2).textContent(), /Em venda.*1|1.*Em venda/s);
+  assert.match(await cartoes.nth(3).textContent(), /R\$\s*0,00/);
+
+  assert.equal(await page.locator('#grafico-semanas svg').count(), 1);
+  assert.equal(await page.locator('#rosca svg').count(), 1);
+  assert.equal(await page.locator('#rosca li').count(), 5);
+  assert.match(await page.locator('#rosca li', { hasText: 'A preparar' }).textContent(), /2/);
+  assert.match(await page.locator('#rosca li', { hasText: 'Em conversa' }).textContent(), /1/);
+  assert.equal(await page.locator('#hoje li').count() > 0, true);
+  assert.deepEqual(erros, []);
+});
+
+test('início sem captura no mês anterior não mostra variação', async (t) => {
+  const { page, erros } = await abrirUi(t, tresLeads().slice(0, 2));
+  await page.locator('#numeros .cartao').first().waitFor();
+  assert.equal(await page.locator('#numeros .delta').count(), 0);
+  assert.deepEqual(erros, []);
+});

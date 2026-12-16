@@ -67,21 +67,33 @@ section{display:none}section.on{display:block}
 
 /* início */
 .numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}
-.numeros>div{background:var(--cartao);border-radius:22px;padding:20px 22px;min-width:0}
-.numeros b{display:block;font-size:28px;line-height:1.25;overflow-wrap:anywhere}
-.numeros span{font-size:13px;color:var(--suave)}
-.duas{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:start}
-.hoje,.pilha{background:var(--cartao);border-radius:22px;padding:22px}
+.cartao{background:var(--cartao);border-radius:22px;padding:20px 22px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.cartao.preto{background:var(--lateral);color:#fff}
+.cartao b{font-size:30px;line-height:1.2;overflow-wrap:anywhere}
+.cartao .rotulo-cartao{font-size:13px;color:var(--suave)}
+.cartao.preto .rotulo-cartao,.cartao.preto .nota-cartao{color:#B8B8BE}
+.cartao .nota-cartao{font-size:12px;color:var(--suave)}
+.delta{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;align-self:flex-start}
+.delta.mais{background:#DDF4E6;color:var(--ok)}.delta.menos{background:#FBE0E0;color:var(--erro)}
+.graficos{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-bottom:16px}
+.painel{background:var(--cartao);border-radius:22px;padding:22px;min-width:0}
+.painel h2{margin-bottom:12px}
+#grafico-semanas svg{width:100%;height:auto;display:block}
+.area{fill:var(--pessego)}.linha{fill:none;stroke:var(--laranja);stroke-width:3}.ponto{fill:var(--cartao);stroke:var(--laranja);stroke-width:2}
+#rosca{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+#rosca svg{width:140px;height:140px;flex:none}
+.trilho-rosca{fill:none;stroke:var(--linha);stroke-width:18}.fatia{fill:none;stroke-width:18}
+.centro-rosca{font-size:26px;font-weight:700;fill:var(--texto)}
+.legenda{list-style:none;margin:0;padding:0;flex:1;min-width:150px}
+.legenda li{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px}
+.legenda i{width:10px;height:10px;border-radius:50%;flex:none}
+.legenda span{flex:1}
+.hoje{background:var(--cartao);border-radius:22px;padding:22px}
 .hoje ul{list-style:none;margin:12px 0 0;padding:0}
 .hoje li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--linha)}
 .hoje li div{min-width:0;overflow-wrap:anywhere}
 .hoje li span{display:block;color:var(--suave);font-size:13px}
 .hoje .btn{background:var(--lateral);border-color:var(--lateral);color:#fff;white-space:nowrap}
-.pilha h2{margin-bottom:12px}
-.camada{position:relative;display:block;width:100%;border:0;text-align:left;border-radius:14px;padding:12px 16px;margin-top:8px}
-.camada .l{display:flex;justify-content:space-between;gap:10px;font-weight:600}
-.camada .t{display:block;height:6px;border-radius:4px;background:rgba(128,128,128,.3);margin-top:8px}
-.camada .t i{display:block;height:100%;border-radius:4px;background:currentColor}
 
 label{display:block;font-weight:600;font-size:13px;margin:0 0 5px}
 input,select,textarea{width:100%;background:var(--cartao);border:1px solid var(--linha);border-radius:14px;padding:10px 14px}
@@ -173,8 +185,9 @@ dialog::backdrop{background:rgba(17,17,17,.5)}
   .topo-lateral{width:100%;padding-bottom:6px}
   aside nav{flex-direction:row;flex-wrap:wrap}
   .grupo,.rodape-lateral,#menu-recolher{display:none}
-  main{padding:18px}.duas,.fontes,.form,.form.osm,.grade{grid-template-columns:minmax(0,1fr)}
+  main{padding:18px}.fontes,.form,.form.osm,.grade{grid-template-columns:minmax(0,1fr)}
   .numeros{grid-template-columns:1fr 1fr}
-  .numeros b{font-size:22px}
+  .cartao b{font-size:22px}
+  .graficos{grid-template-columns:1fr}
   #ficha{padding:18px}
 }

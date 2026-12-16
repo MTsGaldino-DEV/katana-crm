@@ -101,25 +101,85 @@ function pintarMenu() {
 }
 
 const CAMADAS = [
-  ['A preparar', ['avaliar', 'criar', 'criando', 'revisar'], '#5e1116', '#ffffff'],
-  ['Prontos para enviar', ['enviar'], '#861a21', '#ffffff'],
-  ['Em conversa', ['abordado', 'apresentado', 'preco', 'aceitou'], '#df2531', '#ffffff'],
-  ['Clientes', ['cliente'], '#ffffff', '#000000'],
-  ['Perdidos e descartados', ['perdido', 'cancelado', 'descartada'], '#161616', '#ffffff'],
+  ['A preparar', ['avaliar', 'criar', 'criando', 'revisar'], '#F5A524'],
+  ['Prontos para enviar', ['enviar'], '#FFC857'],
+  ['Em conversa', ['abordado', 'apresentado', 'preco', 'aceitou'], '#141416'],
+  ['Clientes', ['cliente'], '#6B6B72'],
+  ['Perdidos e descartados', ['perdido', 'cancelado', 'descartada'], '#D9D9DC'],
 ];
+const EM_VENDA = ['enviar', 'abordado', 'apresentado', 'preco', 'aceitou'];
+const SVG = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs = {}) => {
+  const no = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) no.setAttribute(k, v);
+  return no;
+};
+
+function cartaoNumero(rotulo, valor, { preto = false, delta = null, nota = '' } = {}) {
+  const caixa = el('div', preto ? 'cartao preto' : 'cartao');
+  caixa.append(el('span', 'rotulo-cartao', rotulo), el('b', '', valor));
+  if (delta !== null) caixa.append(el('span', delta >= 0 ? 'delta mais' : 'delta menos', `${delta >= 0 ? '+' : ''}${delta}%`));
+  if (nota) caixa.append(el('span', 'nota-cartao', nota));
+  return caixa;
+}
+
+function graficoSemanas(valores) {
+  const L = 480, A = 160, maior = Math.max(...valores, 1);
+  const x = (i) => (i / (valores.length - 1)) * L;
+  const y = (v) => A - 10 - (v / maior) * (A - 30);
+  const ponto = (v, i) => `${x(i)},${y(v)}`;
+  const grafico = svg('svg', { viewBox: `0 0 ${L} ${A}`, role: 'img', 'aria-label': 'Leads captados nas últimas 8 semanas' });
+  grafico.append(svg('polygon', { points: `0,${A} ${valores.map(ponto).join(' ')} ${L},${A}`, class: 'area' }));
+  grafico.append(svg('polyline', { points: valores.map(ponto).join(' '), class: 'linha' }));
+  valores.forEach((v, i) => {
+    const bolinha = svg('circle', { cx: x(i), cy: y(v), r: 4, class: 'ponto' });
+    const dica = svg('title'); dica.textContent = `${v} lead(s)`; bolinha.append(dica);
+    grafico.append(bolinha);
+  });
+  return grafico;
+}
+
+function rosca(contagens) {
+  const total = contagens.reduce((s, c) => s + c[1], 0), R = 52, C = 2 * Math.PI * R;
+  const grafico = svg('svg', { viewBox: '0 0 140 140', role: 'img', 'aria-label': 'Leads por etapa do funil' });
+  grafico.append(svg('circle', { cx: 70, cy: 70, r: R, class: 'trilho-rosca' }));
+  let usado = 0;
+  for (const [titulo, n, cor] of contagens) {
+    if (!n) continue;
+    const fatia = (n / total) * C;
+    const arco = svg('circle', { cx: 70, cy: 70, r: R, class: 'fatia', 'stroke-dasharray': `${fatia} ${C - fatia}`, 'stroke-dashoffset': -usado, transform: 'rotate(-90 70 70)' });
+    arco.style.stroke = cor;
+    const dica = svg('title'); dica.textContent = `${titulo}: ${n}`; arco.append(dica);
+    grafico.append(arco);
+    usado += fatia;
+  }
+  const centro = svg('text', { x: 70, y: 76, 'text-anchor': 'middle', class: 'centro-rosca' });
+  centro.textContent = String(total);
+  grafico.append(centro);
+  const legenda = el('ul', 'legenda');
+  for (const [titulo, n, cor] of contagens) {
+    const li = el('li'), bolinha = el('i');
+    bolinha.style.background = cor;
+    li.append(bolinha, el('span', '', titulo), el('b', '', String(n)));
+    legenda.append(li);
+  }
+  return [grafico, legenda];
+}
 
 function pintarInicio() {
   $('#data-hoje').textContent = 'Como está a operação hoje, ' +
     new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) + '.';
 
-  $('#numeros').replaceChildren(...[
-    [resumo.leads, 'leads na base'], [resumo.previas, 'prévias publicadas'],
-    [resumo.clientes, 'clientes'], [reais(resumo.receitaCents), 'receita mensal'],
-  ].map(([numero, rotulo]) => {
-    const caixa = el('div');
-    caixa.append(el('b', '', String(numero)), el('span', '', rotulo));
-    return caixa;
-  }));
+  const { mes, anterior } = resumo.captados;
+  const emVenda = EM_VENDA.reduce((soma, id) => soma + (resumo.porStatus[id] ?? 0), 0);
+  $('#numeros').replaceChildren(
+    cartaoNumero('Leads captados', String(resumo.leads), { preto: true, delta: anterior > 0 ? Math.round(((mes - anterior) / anterior) * 100) : null, nota: `${mes} neste mês` }),
+    cartaoNumero('Com WhatsApp', String(resumo.comWhatsapp), { nota: 'celular para chamar' }),
+    cartaoNumero('Em venda', String(emVenda), { nota: 'prontos, abordados e em conversa' }),
+    cartaoNumero('Receita', reais(resumo.receitaCents), { nota: `mensalidades · entrada ${reais(resumo.entradaCents)}` }),
+  );
+
+  $('#grafico-semanas').replaceChildren(graficoSemanas(resumo.porSemana));
 
   const tarefas = resumo.hoje;
   const itens = tarefas.slice(0, 6).map((tarefa) => {
@@ -133,20 +193,8 @@ function pintarInicio() {
   if (tarefas.length > 6) { const li = el('li'); li.append(el('span', '', `Mais ${tarefas.length - 6} na lista de leads`)); itens.push(li); }
   $('#hoje').replaceChildren(...itens);
 
-  const contagens = CAMADAS.map(([titulo, ids, fundo, cor]) => [titulo, ids.reduce((soma, id) => soma + (resumo.porStatus[id] ?? 0), 0), fundo, cor]);
-  const maior = Math.max(...contagens.map((c) => c[1]), 1);
-  $('#pilha').replaceChildren(...contagens.map(([titulo, n, fundo, cor]) => {
-    const camada = el('button', 'camada'), linha = el('span', 'l', titulo), trilho = el('span', 't'), barra = el('i');
-    linha.append(el('b', '', String(n)));
-    trilho.append(barra);
-    camada.append(linha, trilho);
-    camada.style.background = fundo;
-    camada.style.color = cor;
-    barra.style.width = `${(n / maior) * 100}%`;
-    camada.title = `${titulo}: ${n}`;
-    camada.onclick = () => irPara('leads');
-    return camada;
-  }));
+  const contagens = CAMADAS.map(([titulo, ids, cor]) => [titulo, ids.reduce((soma, id) => soma + (resumo.porStatus[id] ?? 0), 0), cor]);
+  $('#rosca').replaceChildren(...rosca(contagens));
 }
 
 document.addEventListener('DOMContentLoaded', () => {
