@@ -356,6 +356,14 @@ test('sem arroba do dono, projeto ou endereço não publica', async (t) => {
   assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'revisar');
 });
 
+test('página feita por fora: salva o link e libera Enviar prospecção', async (t) => {
+  const { enviar, id } = await abrirPublicacao(t);
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'enviar' })).status, 400);
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { dados: { publicUrl: 'javascript:alert(1)' } })).status, 400);
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { dados: { publicUrl: 'https://meusite.com/barbearia' } })).corpo.lead.publicUrl, 'https://meusite.com/barbearia');
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'enviar' })).corpo.lead.status, 'enviar');
+});
+
 test('republicar tira do ar quem saiu da lista e não renova ninguém', async (t) => {
   const { json, enviar, id, chamadas, loja } = await abrirPublicacao(t);
   await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);

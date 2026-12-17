@@ -57,10 +57,11 @@ function dadosDoLead(bruto, captura) {
   };
 }
 
-const CAMPOS_EDITAVEIS = ['nome', 'telefone', 'endereco', 'site', 'instagram', 'linkMaps', 'links'];
+const CAMPOS_EDITAVEIS = ['nome', 'telefone', 'endereco', 'site', 'instagram', 'linkMaps', 'links', 'publicUrl'];
 const linkValido = (valor) => textoValido(valor, 2000);
 const dadosValidos = (dados) => objeto(dados) && Object.entries(dados).every(([campo, valor]) => CAMPOS_EDITAVEIS.includes(campo) &&
-  (campo === 'links' ? Array.isArray(valor) && valor.length <= 20 && valor.every(linkValido) : linkValido(valor)));
+  (campo === 'links' ? Array.isArray(valor) && valor.length <= 20 && valor.every(linkValido)
+    : campo === 'publicUrl' ? linkValido(valor) && /^https?:\/\/[^\s/]+/i.test(valor) : linkValido(valor)));
 
 function createStore(dataDir, { precos }) {
   const dirCapturas = path.join(dataDir, 'capturas');

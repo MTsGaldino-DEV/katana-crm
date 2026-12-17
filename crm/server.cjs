@@ -329,7 +329,7 @@ function createServer({
     const handle = handleDe(lead.instagram ?? '');
     return {
       tipo, texto, whatsapp: linkMensagem(lead.telefone, texto), instagram: handle ? `https://ig.me/m/${handle}` : null,
-      precisaRenovar: tipo === 'apresentacao' && lead.previaCriada !== hoje,
+      precisaRenovar: tipo === 'apresentacao' && Boolean(lead.slug) && lead.previaCriada !== hoje, // página feita por fora não tem slug: não há o que renovar
       whatsappAutomatico: whatsapp.estado().estado === 'conectado' && tipoDeTelefone(lead.telefone) === 'celular',
       acao: tarefasDeHoje([lead], hoje)[0]?.acao ?? null,
     };

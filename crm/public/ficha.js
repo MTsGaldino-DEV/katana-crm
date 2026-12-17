@@ -163,6 +163,28 @@ function blocoStatus(lead) {
   return bloco;
 }
 
+// Página feita fora do sistema: o dono cola o link e o lead pode ir direto para Enviar prospecção.
+function blocoPaginaExterna(lead) {
+  const bloco = el('div'), rotulo = el('label', '', 'Link da página (feita por fora)'), campo = el('input'), salvar = el('button', 'btn', 'Salvar link');
+  campo.id = 'f-publicurl';
+  campo.type = 'url';
+  campo.placeholder = 'https://…';
+  campo.value = lead.publicUrl ?? '';
+  rotulo.htmlFor = 'f-publicurl';
+  salvar.onclick = async () => {
+    aviso('');
+    try {
+      const { lead: novo } = await api(`/api/leads/${lead.id}`, { method: 'PATCH', body: { dados: { publicUrl: campo.value.trim() } } });
+      renderFicha(novo);
+      aviso('Link salvo. Agora dá para mudar para Enviar prospecção.', true);
+    } catch (erro) { aviso(erro.message); }
+  };
+  const linha = el('div', 'row');
+  linha.append(salvar);
+  bloco.append(rotulo, campo, linha);
+  return bloco;
+}
+
 function renderFicha(lead) {
   const ficha = $('#ficha');
   const indice = estado.statuses.findIndex((s) => s.id === lead.status);
@@ -190,7 +212,7 @@ function renderFicha(lead) {
   acoesDaFicha[lead.status]?.(lead, acoes);
 
   ficha.replaceChildren(topo, faixa, vida, situacao, blocoDados(lead), blocoConferencia(lead), ...(lead.analise ? [blocoAnalise(lead.analise)] : []),
-    acoes, blocoStatus(lead), blocoNotas(lead), blocoHistorico(lead));
+    acoes, ...(lead.slug ? [] : [blocoPaginaExterna(lead)]), blocoStatus(lead), blocoNotas(lead), blocoHistorico(lead));
 }
 
 async function abrirFicha(id) {
