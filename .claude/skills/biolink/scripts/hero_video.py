@@ -1,7 +1,11 @@
 """Monta o vídeo do hero no EffectCraft a partir de um JSON e gera o pôster.
 
 Uso: python hero_video.py config.json
-Caminhos do config são relativos à pasta dele. Exemplo em references/hero.example.json.
+Caminhos do config são relativos à pasta dele. Exemplos em references/: hero.example.json (mudo) e
+hero-batida.example.json (edit cortado na batida, com música).
+Opcionais da edit: "music" {"file", "src_in"} na raiz; em cada trecho, "speed" (1 = normal), "punch"
+(impacto no corte: 0.1 = 10% de zoom que assenta em 0,2 s) e "beats" [[tempo, força], ...] dentro do trecho;
+"blackouts" [[início, fim], ...] e "flash_strength" (padrão 55) na raiz. Os tempos da música saem de scripts/batidas.mjs.
 CLI do EffectCraft: variável EFFECTCRAFT_CLI (padrão abaixo).
 """
 import json
@@ -51,6 +55,9 @@ def main(config_path):
     poster.parent.mkdir(parents=True, exist_ok=True)
 
     files = {c["file"]: (base / c["file"]).resolve() for c in clips}
+    music = cfg.get("music")
+    if music:
+        files[music["file"]] = (base / music["file"]).resolve()
     steps = [
         {"command": "file.import", "params": {"paths": [p.as_posix() for p in files.values()]}},
         {"command": "comp.new", "params": {"name": "Hero", "width": width, "height": height,
@@ -62,6 +69,10 @@ def main(config_path):
         steps.append({"command": "prop.addKey", "params": {
             "layer": layer, "path": f"transform/{prop}", "time": round(time, 3),
             "timeBase": "comp", "value": value}})
+
+    if music:
+        steps.append({"command": "layer.addItem", "params": {
+            "item": files[music["file"]].name, "time": -music.get("src_in", 0)}})
 
     for clip in clips:
         src = files[clip["file"]]
@@ -75,13 +86,33 @@ def main(config_path):
             if min(point, size - point) * scale < frame / 2 - 0.5:
                 sys.exit(f"{clip['file']} ({start}s): anchor {anchor} deixa borda preta. "
                          "Aumente o zoom ou aproxime o anchor do centro.")
+        speed = clip.get("speed", 1)
         steps.append({"command": "layer.addItem", "params": {
-            "item": src.name, "time": start - clip["src_in"],
+            "item": src.name, "time": start - clip["src_in"] / speed,
             "anchor": anchor,
             "position": [width / 2, height / 2]}})
-        steps.append({"command": "layer.timing", "params": {"layer": "#1", "in": start, "out": end}})
-        key("#1", "scale", start, [cover * zoom_in] * 2)
-        key("#1", "scale", end, [cover * zoom_out] * 2)
+        if speed != 1:
+            steps.append({"command": "layer.timeStretch", "params": {"layers": ["#1"], "percent": 100 / speed}})
+        steps.append({"command": "layer.timing", "params": {
+            "layer": "#1", "start": start - clip["src_in"] / speed, "in": start, "out": end}})
+        if music:  # o som é o da música, não o do vídeo original
+            steps.append({"command": "layer.setSwitch",
+                          "params": {"layers": ["#1"], "switch": "audio", "value": False}})
+
+        def scale_at(t):
+            return cover * (zoom_in + (zoom_out - zoom_in) * (t - start) / (end - start))
+
+        # Impacto na batida: o quadro cresce de uma vez no golpe e assenta em 0,2 s.
+        punches = ([[start, clip["punch"]]] if clip.get("punch") else []) + clip.get("beats", [])
+        scale_keys = {start: scale_at(start), end: scale_at(end)}
+        for t, force in punches:
+            if t - 1 / 30 > start:
+                scale_keys[t - 1 / 30] = scale_at(t - 1 / 30)
+            for offset, rest in ((0, 1), (0.067, 0.4), (0.2, 0)):
+                if t + offset < end:
+                    scale_keys[t + offset] = scale_at(t + offset) * (1 + force * rest)
+        for t, value in sorted(scale_keys.items()):
+            key("#1", "scale", t, [value] * 2)
         if clip.get("fade_in"):
             key("#1", "opacity", start, 0)
             key("#1", "opacity", start + clip["fade_in"], 100)
@@ -106,15 +137,24 @@ def main(config_path):
         steps.append({"command": "prop.set",
                       "params": {"layer": "Flash", "path": "transform/opacity", "value": 0}})
         for t in cfg["flashes"]:
-            for offset, value in ((-0.1, 0), (0, 55), (0.2, 0)):
+            # Com música o flash nasce no golpe, sem clarear antes do corte.
+            for offset, value in ((-1 / 30 if music else -0.1, 0), (0, cfg.get("flash_strength", 55)), (0.2, 0)):
                 key("Flash", "opacity", t + offset, value)
+
+    if cfg.get("blackouts"):
+        steps.append({"command": "layer.newSolid", "params": {"name": "Preto", "color": "#050505"}})
+        steps.append({"command": "prop.set",
+                      "params": {"layer": "Preto", "path": "transform/opacity", "value": 0}})
+        for begin, finish in cfg["blackouts"]:  # escurece em 0,1 s e volta de uma vez no golpe
+            for t, value in ((begin, 0), (begin + 0.1, 100), (finish - 1 / 30, 100), (finish, 0)):
+                key("Preto", "opacity", t, value)
 
     work = Path(tempfile.mkdtemp(prefix="hero-"))
     steps_file, project, raw = work / "steps.json", work / "hero.ecproj", work / "hero.mp4"
     steps_file.write_text(json.dumps(steps), encoding="utf-8")
     run(CLI, "run", "--commands", steps_file, "--empty", "--save-as", project)
     run(CLI, "render", project, "--comp", "Hero", "--out", raw, "--format", "h264",
-        "--bitrate", cfg.get("bitrate", 1100), "--audio", "off")
+        "--bitrate", cfg.get("bitrate", 1100), "--audio", "on" if music else "off")
     run("ffmpeg", "-v", "error", "-y", "-i", raw, "-c", "copy", "-movflags", "+faststart", out)
     run("ffmpeg", "-v", "error", "-y", "-ss", cfg.get("poster_at", 0.6), "-i", raw,
         "-frames:v", "1", "-c:v", "libwebp", "-quality", "70", poster)

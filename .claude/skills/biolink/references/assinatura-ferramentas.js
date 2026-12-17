@@ -1,24 +1,34 @@
 /*
-  Ferramentas de navegador para montar a assinatura escrita à mão (references/assinatura.tsx).
-  Rodar com a página /links aberta (servidor de produção local, fechado ao terminar), colando um bloco por vez
-  no javascript_tool do Chrome. A saída do javascript_tool corta em ~1000 caracteres: guardar o resultado em
-  window/localStorage e ler em partes.
+  Ferramentas de navegador para montar a assinatura escrita à mão (assinatura.tsx / o bloco Assinatura da página).
+  Sem editar nada: elas leem o nome, o viewBox, x, y e o tamanho do `<svg class="signature">` da própria página
+  compilada, e o TRACOS atual pelos `<path>` da máscara (`.pena path`).
+
+  No CRM (sem servidor, sem navegador próprio) rodam pelo shot.cjs, que serve `out/` offline:
+    node crm/scripts/shot.cjs <slug> --inject <pasta da skill>/references/assinatura-ferramentas.js --eval "esqueleto()" --largura 2100 --altura 700 --out esqueleto.png
+    node crm/scripts/shot.cjs <slug> --inject <pasta da skill>/references/assinatura-ferramentas.js --eval "percurso()" --largura 2100 --altura 700 --out percurso.png
+    node crm/scripts/shot.cjs <slug> --inject <pasta da skill>/references/assinatura-ferramentas.js --eval "quadros()" --largura 900 --altura 900 --out quadros.png
+  e a imagem sai em _work/<slug>/ para ler com Read. Com o Chrome aberto na página, cole o arquivo no console e chame as funções.
 
   Fluxo:
-    1. esqueleto()      -> tira o miolo das letras da própria fonte e desenha numerado por cima do nome.
-    2. Screenshot/zoom  -> ver cada pedaço e montar TRACOS à mão: uma lista por descida da caneta,
-                           na ordem e no sentido de quem escreve (regras no SKILL.md).
-    3. percurso(TRACOS) -> desenha o percurso montado, com a largura da caneta, por cima do nome.
-    4. Build, servidor de novo, quadros([0.5, 0.8, ...]) -> grade com a animação congelada em cada instante.
+    1. esqueleto()  -> tira o miolo das letras da própria fonte e desenha numerado por cima do nome.
+    2. Ver a imagem e montar TRACOS à mão: uma lista por descida da caneta, na ordem e no sentido de quem
+       escreve (regras no SKILL.md). Build.
+    3. percurso()   -> desenha o percurso montado, com a largura da caneta: tudo cinza tem que estar coberto.
+    4. quadros()    -> grade com a animação congelada em vários instantes: nenhuma letra aparece antes da anterior
+       terminar. Devolve o instante em que a caneta termina (alvo: 3 a 4 s).
 */
 
-// Mesmos números do <svg viewBox> e do <text> em assinatura.tsx.
-const CFG = { texto: "Peixoto", vbW: 400, vbH: 120, x: 200, y: 90, tamanho: 112 };
+// Lê da página: o mesmo <text> e viewBox do bloco Assinatura.
+const CFG = () => {
+  const svg = document.querySelector("svg.signature"), t = svg.querySelector("text");
+  const [, , vbW, vbH] = svg.getAttribute("viewBox").split(/\s+/).map(Number);
+  return { texto: t.textContent.trim(), vbW, vbH, x: +t.getAttribute("x"), y: +t.getAttribute("y"), tamanho: +t.getAttribute("font-size") };
+};
 
 const fonteDaAssinatura = () => getComputedStyle(document.querySelector("svg.signature")).fontFamily;
 
 // 1. Esqueleto: canvas 4x, Zhang-Suen, caminhada por componente, simplificação RDP. Resultado em window.__esqueleto.
-async function esqueleto({ texto, vbW, vbH, x, y, tamanho } = CFG) {
+async function esqueleto({ texto, vbW, vbH, x, y, tamanho } = CFG()) {
   const ff = fonteDaAssinatura();
   await document.fonts.load(`${tamanho}px ${ff}`);
   const S = 4, W = vbW * S, H = vbH * S;
@@ -101,7 +111,7 @@ async function esqueleto({ texto, vbW, vbH, x, y, tamanho } = CFG) {
 }
 
 // Sobrepõe linhas numeradas ao nome, ampliado 5x. largura > 0 desenha também a faixa que a caneta cobre.
-function desenhar(linhas, { numerar = false, largura = 0 } = {}, { texto, vbW, vbH, x, y, tamanho } = CFG) {
+function desenhar(linhas, { numerar = false, largura = 0 } = {}, { texto, vbW, vbH, x, y, tamanho } = CFG()) {
   document.getElementById("dbg-assinatura")?.remove();
   const ov = document.createElement("div");
   ov.id = "dbg-assinatura";
@@ -122,8 +132,14 @@ function desenhar(linhas, { numerar = false, largura = 0 } = {}, { texto, vbW, v
   document.body.appendChild(ov);
 }
 
-// 3. Percurso montado: TRACOS do componente, com a largura da caneta (14 no Peixoto).
-const percurso = (TRACOS, largura = 14) => desenhar(TRACOS, { largura });
+// 3. Percurso montado: sem argumento, lê os traços e a largura de cada um da máscara da página.
+const percurso = (tracos, largura) => {
+  const paths = [...document.querySelectorAll("svg.signature .pena path")];
+  const linhas = tracos ?? paths.map((p) => p.getAttribute("d").slice(1).split(/[\s,]+/).map(Number));
+  const larg = largura ?? Math.max(...paths.map((p) => parseFloat(p.getAttribute("stroke-width") || p.parentElement.getAttribute("stroke-width"))));
+  desenhar(linhas, { largura: larg });
+  return linhas.length;
+};
 
 // 4. Quadros: copia a assinatura real e congela cada cópia num instante (segundos desde a abertura).
 async function quadros(tempos = [0.5, 0.8, 1, 1.3, 1.6, 1.9, 2.1, 2.4, 2.7, 2.9, 3.1, 4]) {

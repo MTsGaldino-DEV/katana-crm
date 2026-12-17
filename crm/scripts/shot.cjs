@@ -1,5 +1,5 @@
 // Captura de uma prévia já compilada (out/), sem internet.
-// node crm/scripts/shot.cjs <slug> [--inject <arquivo.js>] [--eval <expressão>] [--out <nome.png>]
+// node crm/scripts/shot.cjs <slug> [--inject <arquivo.js>] [--eval <expressão>] [--largura <px>] [--altura <px>] [--out <nome.png>]
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
@@ -12,7 +12,10 @@ const nomeSimples = (nome) => /^\w[\w.-]*$/.test(nome) && !nome.includes('..');
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { inject: { type: 'string' }, eval: { type: 'string' }, out: { type: 'string', default: 'shot.png' } },
+    options: {
+      inject: { type: 'string' }, eval: { type: 'string' }, out: { type: 'string', default: 'shot.png' },
+      largura: { type: 'string', default: '390' }, altura: { type: 'string', default: '844' },
+    },
   });
   const [slug = ''] = positionals;
   if (positionals.length !== 1 || !nomeSimples(slug)) throw new Error(`Slug inválido: "${slug}"`);
@@ -20,6 +23,10 @@ async function main() {
     throw new Error(`--out inválido: "${values.out}" (só o nome, terminado em .png)`);
   }
   // Só .js: não deixa o conteúdo de um .env ou .json entrar na página.
+  const [largura, altura] = [values.largura, values.altura].map(Number);
+  if (![largura, altura].every((n) => Number.isInteger(n) && n >= 200 && n <= 3000)) {
+    throw new Error('--largura e --altura: inteiros de 200 a 3000');
+  }
   if (values.inject && !/\.[cm]?js$/.test(values.inject)) throw new Error(`--inject inválido: "${values.inject}" (só .js)`);
   const script = values.inject && fs.readFileSync(values.inject, 'utf8');
 
@@ -36,7 +43,7 @@ async function main() {
       args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
     });
     const context = await browser.newContext({
-      viewport: { width: 390, height: 844 },
+      viewport: { width: largura, height: altura },
       acceptDownloads: false,
       serviceWorkers: 'block',
     });

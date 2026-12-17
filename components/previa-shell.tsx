@@ -6,7 +6,7 @@ import { diaMes, expiraEm } from "@/lib/previa";
 import { MEU_INSTAGRAM, VALIDADE_DIAS } from "@/lib/previas";
 
 /*
-  A parte comum de toda prévia: aviso, prazo e o popover dos botões travados. O convite "Curti, quanto me custaria?" vai na conversa, não na página.
+  A parte comum de toda prévia: prazo (a página sai do ar quando expira) e o popover dos botões travados. O convite "Curti, quanto me custaria?" vai na conversa, não na página.
   Botão de contato dentro de children usa popoverTarget="travado".
 */
 export function PreviaShell({
@@ -35,10 +35,6 @@ export function PreviaShell({
     <Expira fim={fim} aviso={expirada}>
       <div style={cores}>
         <main className="mx-auto max-w-[480px] overflow-x-clip bg-ink">
-          <p className="bg-gold px-4 py-2 text-center text-[0.72rem] font-bold text-ink">
-            Prévia feita para {nome} · disponível até {diaMes(fim)}
-          </p>
-
           {children}
         </main>
 

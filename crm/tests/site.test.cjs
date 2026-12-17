@@ -85,12 +85,12 @@ test('fonte com link de WhatsApp ou import do Node é reprovada', async (t) => {
   assert.match((await site.conferirFonte(raiz, 'nao-existe')).join(' '), /page\.tsx/);
 });
 
-test('saída sem aviso de prévia é reprovada', async (t) => {
+test('saída sem noindex ou botão travado é reprovada', async (t) => {
   const raiz = await raizFalsa(t);
-  const boa = '<html><meta name="robots" content="noindex"><p>Prévia feita para X</p><div id="travado"></div></html>';
+  const boa = '<html><meta name="robots" content="noindex"><div id="travado"></div></html>';
   await gravar(path.join(raiz, 'out/mk.html'), boa);
   assert.deepEqual(await site.conferirSaida(raiz, 'mk'), []);
-  for (const [nome, html] of [['aviso', boa.replace('Prévia feita para', 'Site de')], ['noindex', boa.replace('noindex', 'index')],
+  for (const [nome, html] of [['noindex', boa.replace('noindex', 'index')],
     ['travado', boa.replace('id="travado"', '')], ['wa.me', boa + '<a href="https://wa.me/55">x</a>'],
     ['api.whatsapp', boa + 'api.whatsapp.com']]) {
     await gravar(path.join(raiz, 'out/mk.html'), html);

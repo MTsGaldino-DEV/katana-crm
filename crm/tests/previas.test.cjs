@@ -26,7 +26,7 @@ const shot = (...args) =>
 
 test('a prévia de exemplo mantém a parte comum', () => {
   const html = fs.readFileSync(path.join(RAIZ, 'out/exemplo.html'), 'utf8');
-  for (const trecho of ['Prévia feita para', 'noindex', 'id="travado"']) assert.ok(html.includes(trecho), trecho);
+  for (const trecho of ['noindex', 'id="travado"']) assert.ok(html.includes(trecho), trecho);
   for (const trecho of ['wa.me/', 'api.whatsapp.com']) assert.ok(!html.includes(trecho), trecho);
 });
 

@@ -107,7 +107,7 @@ async function conferirSaida(raiz, slug) {
   const html = await fs.readFile(path.join(raiz, 'out', `${slug}.html`), 'utf8').catch(() => null);
   if (html === null) return [`out/${slug}.html não foi gerado.`];
   const problemas = [];
-  for (const trecho of ['Prévia feita para', 'noindex', 'id="travado"']) {
+  for (const trecho of ['noindex', 'id="travado"']) {
     if (!html.includes(trecho)) problemas.push(`out/${slug}.html sem "${trecho}".`);
   }
   for (const trecho of ['wa.me/', 'api.whatsapp.com']) {

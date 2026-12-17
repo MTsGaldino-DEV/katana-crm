@@ -12,7 +12,7 @@ const existe = (arquivo) => fs.access(arquivo).then(() => true, () => false);
 const gravar = async (arquivo, conteudo) => { await fs.mkdir(path.dirname(arquivo), { recursive: true }); await fs.writeFile(arquivo, conteudo); };
 
 const PAGINA_BOA = 'import { PreviaShell } from "@/components/previa-shell";\nexport default function P(){ return <PreviaShell nome="MK" criada="2026-12-15">oi</PreviaShell>; }\n';
-const HTML_BOM = '<html><meta name="robots" content="noindex"><p>Prévia feita para MK</p><div id="travado"></div></html>';
+const HTML_BOM = '<html><meta name="robots" content="noindex"><div id="travado"></div></html>';
 
 // Repositório temporário, com o que existe de verdade na raiz: arquivos rastreados e pastas ignoradas.
 async function cenario(t, { escreve, compilarFalha } = {}) {

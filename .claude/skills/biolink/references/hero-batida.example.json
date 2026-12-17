@@ -1,0 +1,34 @@
+{
+  "size": [720, 1120],
+  "out": "../../../public/hernandes-visagismo/hero.mp4",
+  "poster": "../../../public/hernandes-visagismo/hero-poster.webp",
+  "poster_at": 2.3,
+  "bitrate": 1450,
+  "music": { "file": "musica.m4a", "src_in": 0 },
+  "clips": [
+    { "file": "barbearia.mp4", "src_in": 9.2, "in": 0, "out": 1.8, "anchor": [405, 570], "zoom": [1.15, 1.22], "fade_in": 0.4 },
+    { "file": "barbearia.mp4", "src_in": 0.5, "in": 1.8, "out": 2.7, "anchor": [260, 450], "zoom": [1.5, 1.54], "punch": 0.14, "beats": [[2.233, 0.04]] },
+    { "file": "barbearia.mp4", "src_in": 1.5, "in": 2.7, "out": 3.567, "anchor": [440, 505], "zoom": [1.55, 1.6], "punch": 0.08, "beats": [[3.133, 0.04]] },
+    { "file": "barbearia.mp4", "src_in": 2.6, "in": 3.567, "out": 4.0, "anchor": [350, 480], "zoom": [1.3, 1.34], "punch": 0.06 },
+    { "file": "barbearia.mp4", "src_in": 9.6, "in": 4.0, "out": 4.9, "anchor": [500, 500], "zoom": [1.7, 1.76], "punch": 0.14, "beats": [[4.467, 0.05]] },
+    { "file": "barbearia.mp4", "src_in": 5.0, "in": 4.9, "out": 5.333, "anchor": [290, 490], "zoom": [1.4, 1.44], "punch": 0.1 },
+    { "file": "barbearia.mp4", "src_in": 3.2, "in": 5.333, "out": 6.233, "anchor": [400, 480], "zoom": [1.25, 1.3], "punch": 0.14, "beats": [[5.8, 0.04]] },
+    { "file": "barbearia.mp4", "src_in": 3.5, "in": 6.233, "out": 7.133, "anchor": [240, 500], "zoom": [1.7, 1.76], "punch": 0.08, "beats": [[6.667, 0.05]] },
+    { "file": "barbearia.mp4", "src_in": 10.4, "in": 7.133, "out": 7.567, "anchor": [360, 570], "zoom": [1.02, 1.04], "punch": 0.14 },
+    { "file": "barbearia.mp4", "src_in": 10.8, "in": 7.567, "out": 8.467, "anchor": [465, 490], "zoom": [1.45, 1.5], "punch": 0.14, "beats": [[8.033, 0.05]] },
+    { "file": "barbearia.mp4", "src_in": 4.0, "in": 8.467, "out": 8.767, "anchor": [475, 440], "zoom": [1.5, 1.52], "punch": 0.1 },
+    { "file": "barbearia.mp4", "src_in": 1.0, "in": 8.767, "out": 9.0, "anchor": [430, 500], "zoom": [1.6, 1.62], "punch": 0.08 },
+    { "file": "barbearia.mp4", "src_in": 6.3, "in": 9.0, "out": 11.067, "speed": 0.9, "anchor": [360, 590], "zoom": [1.1, 1.03], "punch": 0.06, "fade_out": 0.7 }
+  ],
+  "flashes": [1.8, 4.0, 5.333, 7.567],
+  "flash_color": "#ffe6bd",
+  "flash_strength": 28,
+  "blackouts": [[1.5, 1.8], [7.3, 7.567]],
+  "grade": {
+    "Exposure": { "master/exposure": -0.2, "master/gamma": 0.95 },
+    "Hue/Saturation": { "saturation": -22 },
+    "Photo Filter": { "density": 14 },
+    "Brightness & Contrast": { "contrast": 22 },
+    "Vignette": { "amount": 55 }
+  }
+}
