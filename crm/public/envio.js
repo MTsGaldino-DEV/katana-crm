@@ -107,9 +107,18 @@ acoesDaFicha.cancelado = (lead, container) => {
   container.append(linha, estado);
 };
 
-// Preparar: a página é feita por fora. Com o link salvo (bloco da ficha), libera Enviar prospecção.
+// Preparar: a página é feita por fora; quando estiver pronta, vai para Subir na vercel.
 acoesDaFicha.criar = (lead, container) => {
-  if (!lead.publicUrl) { container.append(el('p', 'muted', 'Faça a página por fora e cole o link abaixo para liberar o envio.')); return; }
+  if (lead.publicUrl) return acoesDaFicha.subir(lead, container);
+  const subir = el('button', 'btn red', 'Subir na vercel'), linha = el('div', 'row');
+  subir.onclick = () => aplicarStatus(lead, 'subir');
+  linha.append(subir);
+  container.append(linha);
+};
+
+// Subir na vercel: com o link salvo (bloco da ficha), libera Enviar prospecção.
+acoesDaFicha.subir = (lead, container) => {
+  if (!lead.publicUrl) { container.append(el('p', 'muted', 'Suba a página na Vercel e cole o link abaixo para liberar o envio.')); return; }
   const pronto = el('button', 'btn red', 'Pronto para enviar'), linha = el('div', 'row');
   pronto.onclick = () => aplicarStatus(lead, 'enviar');
   linha.append(pronto);

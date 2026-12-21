@@ -114,7 +114,7 @@ function pintarMenu() {
 }
 
 const CAMADAS = [
-  ['A preparar', ['avaliar', 'criar', 'criando', 'revisar'], '#F5A524'],
+  ['A preparar', ['avaliar', 'criar', 'criando', 'revisar', 'subir'], '#F5A524'],
   ['Prontos para enviar', ['enviar'], '#FFC857'],
   ['Em conversa', ['abordado', 'apresentado', 'preco', 'aceitou'], '#141416'],
   ['Clientes', ['cliente'], '#6B6B72'],

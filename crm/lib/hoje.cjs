@@ -18,8 +18,8 @@ const dataSP = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sa
 const diasEntre = (de, ate) => Math.round((Date.parse(ate) - Date.parse(de)) / 86400000);
 const plural = (n) => `${n} ${n === 1 ? 'barbearia' : 'barbearias'}`;
 
-const ACAO_FIXA = { aceitou: 'Fechar no WhatsApp', preco: 'Enviar o preço', enviar: 'Enviar a abertura', revisar: 'Revisar a página', criar: 'Colar os links' };
-const ORDEM = ['aceitou', 'preco', 'apresentado', 'enviar', 'revisar', 'criar'];
+const ACAO_FIXA = { aceitou: 'Fechar no WhatsApp', preco: 'Enviar o preço', enviar: 'Enviar a abertura', revisar: 'Revisar a página', criar: 'Colar os links', subir: 'Subir na vercel' };
+const ORDEM = ['aceitou', 'preco', 'apresentado', 'enviar', 'subir', 'revisar', 'criar'];
 
 // Dia do follow-up a mandar hoje (2, 5 ou 7) ou null; passados 7 dias não há mais o que mandar.
 function followupDevido(lead, hoje) {

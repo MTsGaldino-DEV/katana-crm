@@ -4,6 +4,7 @@ const STATUSES = [
   ['criar', 'Preparar', 'preparo'],
   ['criando', 'Criando', 'preparo'],
   ['revisar', 'Revisar', 'preparo'],
+  ['subir', 'Subir na vercel', 'preparo'],
   ['enviar', 'Enviar prospecção', 'venda'],
   ['abordado', 'Abordado', 'venda'],
   ['apresentado', 'Apresentado', 'venda'],
