@@ -55,13 +55,13 @@ async function arrastar(page, origem, destino) {
 }
 const arrastarParaPerdido = (page) => arrastar(page, '.col[data-s="avaliar"] .lead', '.col[data-s="perdido"]');
 
-test('aprovar pela ficha move o cartão para Criar biolink', async (t) => {
+test('aprovar pela ficha move o cartão para Preparar', async (t) => {
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')]);
   await irParaKanban(page);
   assert.equal(await cartoes(page, 'avaliar').count(), 1);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
-  await page.locator('#ficha .pill', { hasText: 'Criar biolink' }).waitFor();
+  await page.locator('#ficha .pill', { hasText: 'Preparar' }).waitFor();
   await page.locator('#ficha button', { hasText: 'Fechar' }).click();
   assert.equal(await cartoes(page, 'avaliar').count(), 0);
   assert.equal(await cartoes(page, 'criar').count(), 1);
@@ -299,7 +299,7 @@ test('captura e configurações em 390px não rolam para o lado', async (t) => {
 // ---- Entrega 2: questionário e revisão ----
 const instagramFalso = { estado: async () => ({ conectado: true, conectadoEm: '2026-12-15T10:00:00.000Z' }), conectar: async () => {} };
 
-test('questionário envia os links acrescentados', async (t) => {
+test('questionário envia os links acrescentados', { skip: 'criação do biolink fora da interface' }, async (t) => {
   const recebidos = [];
   const criador = { criar: async (id, dados) => { recebidos.push(dados); }, ajustar: async () => {} };
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso } });
@@ -327,7 +327,7 @@ test('questionário envia os links acrescentados', async (t) => {
   assert.deepEqual(erros, []);
 });
 
-test('link inválido no questionário mostra o erro e mantém o que foi digitado', async (t) => {
+test('link inválido no questionário mostra o erro e mantém o que foi digitado', { skip: 'criação do biolink fora da interface' }, async (t) => {
   const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador: { criar: async () => {}, ajustar: async () => {} }, instagram: instagramFalso } });
   await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
@@ -342,7 +342,7 @@ test('link inválido no questionário mostra o erro e mantém o que foi digitado
   assert.deepEqual(erros, []);
 });
 
-test('revisão mostra a prévia, o que não foi achado e aceita pedido de ajuste', async (t) => {
+test('revisão mostra a prévia, o que não foi achado e aceita pedido de ajuste', { skip: 'criação do biolink fora da interface' }, async (t) => {
   const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-raiz-'));
   t.after(() => fs.rm(raiz, { recursive: true, force: true }));
   await fs.mkdir(path.join(raiz, 'out'));
@@ -382,21 +382,18 @@ test('revisão mostra a prévia, o que não foi achado e aceita pedido de ajuste
 
 test('botão do Instagram copia a mensagem e Enviei anda o status', async (t) => {
   const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
-  const criador = ({ store }) => ({
-    criar: async (id) => {
-      await store.update(id, (r) => { Object.assign(r, { slug: 'mk', publicUrl: 'https://previas.pages.dev/mk', previaCriada: hoje }); });
-      await store.setStatus(id, 'enviar', { sistema: true });
-    },
-    ajustar: async () => {},
-  });
-  const { page, erros, base } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { criador, instagram: instagramFalso } });
+  const { page, erros, base } = await abrirUi(t, [doMaps('Barbearia Um', 'a')], { servidor: { instagram: instagramFalso } });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
   await page.context().route(/^https:\/\/ig\.me\//, (rota) => rota.abort()); // a aba do Instagram não precisa abrir de verdade
   await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
-  await page.fill('#q-instagram', '@mk');
-  await page.locator('#ficha button', { hasText: 'Criar biolink' }).click();
+  // a página é feita por fora: o dono cola o link e libera o envio
+  await page.evaluate(async ([id, hoje]) => {
+    await api('/api/leads/' + id, { method: 'PATCH', body: { dados: { instagram: 'https://www.instagram.com/mk/', publicUrl: 'https://previas.pages.dev/mk' } } });
+  }, [await page.evaluate(() => leads[0].id), hoje]);
+  await page.evaluate(() => abrirFicha(leads[0].id));
+  await page.locator('#ficha button', { hasText: 'Pronto para enviar' }).click();
 
   const mensagem = page.locator('#ficha textarea[aria-label="Mensagem pronta"]');
   await mensagem.waitFor({ timeout: 10000 });

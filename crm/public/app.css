@@ -35,6 +35,16 @@ aside svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-
 .rodape-lateral{margin-top:auto;display:flex;flex-direction:column;gap:8px}
 .cartao-menu{display:flex;align-items:center;gap:10px;background:var(--lateral-2);border-radius:16px;padding:10px 12px;min-width:0}
 .cartao-menu span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#menu-tarefas{width:100%}
+#menu-tarefas:hover{background:#3a3a3e}
+#tarefas-pop{position:fixed;z-index:50;width:340px;max-width:calc(100vw - 24px);max-height:min(70vh,520px);overflow:auto;background:var(--cartao);border-radius:22px;padding:18px 20px;box-shadow:0 12px 40px rgba(17,17,17,.22);animation:entra .18s ease-out both}
+#tarefas-pop h2{margin-bottom:4px}
+#tarefas-pop p{margin:0;color:var(--suave);font-size:13px}
+#tarefas-pop ul{list-style:none;margin:10px 0 0;padding:0}
+#tarefas-pop li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--linha)}
+#tarefas-pop li div{min-width:0;overflow-wrap:anywhere}
+#tarefas-pop li span{display:block;color:var(--suave);font-size:13px}
+#tarefas-pop .btn{background:var(--lateral);border-color:var(--lateral);color:#fff;white-space:nowrap;padding:6px 14px}
 .ponto{width:10px;height:10px;border-radius:50%;background:var(--laranja);flex:none}
 .avatar{display:inline-grid;place-items:center;width:30px;height:30px;flex:none;border-radius:50%;background:var(--pessego);color:#8a5a00;font-weight:700;font-size:13px}
 aside.recolhido{padding:18px 8px}
@@ -121,7 +131,7 @@ td.nome b{display:block}
 tr[data-id]{cursor:pointer}
 tr[data-id]:hover{background:#FAFAFB}
 td.aval{white-space:nowrap}
-.kanban{display:grid;grid-auto-flow:column;grid-auto-columns:220px;gap:12px;overflow-x:auto;padding-bottom:12px;align-items:start}
+.kanban{display:grid;grid-auto-flow:column;grid-auto-columns:220px;gap:12px;overflow:auto;max-height:calc(100vh - 300px);min-height:360px;padding-bottom:12px;align-items:start}
 .col{background:#EAEAEC;border-radius:20px;padding:10px;min-height:340px;border:1px solid transparent}
 .col.sobre{border-color:var(--laranja)}
 .col header{display:flex;justify-content:space-between;background:var(--lateral);color:#fff;border-radius:14px;padding:9px 12px;font-weight:700;font-size:13px}

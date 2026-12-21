@@ -148,8 +148,7 @@ function blocoStatus(lead) {
   const bloco = el('div'), rotulo = el('label', '', 'Mudar status'), lista = el('select');
   rotulo.htmlFor = 'f-status';
   lista.id = 'f-status';
-  // Criando é marcado pelo sistema: só aparece se for o status atual.
-  lista.append(...estado.statuses.filter((s) => s.id !== 'criando' || lead.status === 'criando')
+  lista.append(...estado.statuses
     .map((s) => Object.assign(el('option', '', s.label), { value: s.id, selected: s.id === lead.status })));
   lista.onchange = async () => {
     let motivo;
@@ -186,6 +185,7 @@ function blocoPaginaExterna(lead) {
 }
 
 function renderFicha(lead) {
+  lead = { ...lead, status: etapa(lead.status) };
   const ficha = $('#ficha');
   const indice = estado.statuses.findIndex((s) => s.id === lead.status);
   const topo = el('div', 'row entre'), fechar = el('button', 'btn', 'Fechar'), nome = el('h2', '', lead.nome ?? 'Sem nome');
@@ -202,8 +202,9 @@ function renderFicha(lead) {
   faixa.hidden = true;
   faixa.setAttribute('role', 'alert');
 
-  const vida = el('div', 'vida'); // as dez etapas até Cliente; encerrados ficam sem barra
-  for (let i = 0; i < 10; i++) vida.append(el('i', i <= indice && indice < 10 ? 'ok' : ''));
+  const vida = el('div', 'vida'); // as etapas até Cliente; encerrados ficam sem barra
+  const etapas = estado.statuses.findIndex((s) => s.id === 'cliente') + 1;
+  for (let i = 0; i < etapas; i++) vida.append(el('i', i <= indice && indice < etapas ? 'ok' : ''));
   const situacao = el('p');
   situacao.append(el('span', 'pill', rotuloStatus(lead.status)));
   if (lead.status === 'perdido' && lead.motivoPerda) situacao.append(' ', el('span', 'muted', `Motivo: ${MOTIVOS[lead.motivoPerda] ?? lead.motivoPerda}`));

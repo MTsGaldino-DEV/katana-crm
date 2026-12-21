@@ -43,6 +43,9 @@ const MOTIVOS = {
 const reais = (cents) => 'R$ ' + (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rotuloStatus = (id) => estado.statuses.find((s) => s.id === id)?.label ?? id;
 
+// A criação da página é feita por fora: criando e revisar viram uma etapa só (Preparar, id criar).
+const FUNDIDOS = { criando: 'criar', revisar: 'criar' };
+const etapa = (status) => FUNDIDOS[status] ?? status;
 let estado = { statuses: [], motivos: [] };
 let leads = [];
 let resumo = null;
@@ -87,11 +90,11 @@ function irPara(tela) {
 
 async function recarregar() {
   try {
-    if (!estado.statuses.length) estado = await api('/api/estado');
+    if (!estado.statuses.length) { estado = await api('/api/estado'); estado.statuses = estado.statuses.filter((s) => !FUNDIDOS[s.id]); }
     const [novoResumo, lista, configuracao] = await Promise.all([api('/api/inicio'), api('/api/leads'), api('/api/config')]);
     resumo = novoResumo;
     instagramDoDono = configuracao.config.instagram ?? '';
-    leads = lista.leads;
+    leads = lista.leads.map((l) => ({ ...l, status: etapa(l.status) }));
     if (lista.warnings?.length) aviso(lista.warnings.join(' '));
   } catch (erro) {
     aviso(erro.message);
@@ -207,7 +210,34 @@ function pintarInicio() {
   $('#rosca').replaceChildren(...rosca(contagens));
 }
 
+// Janela rápida das tarefas de hoje, ao lado do cartão da barra lateral.
+function fecharTarefas() {
+  $('#tarefas-pop').hidden = true;
+  $('#menu-tarefas').setAttribute('aria-expanded', 'false');
+}
+
+function abrirTarefas() {
+  const pop = $('#tarefas-pop'), tarefas = resumo?.hoje ?? [];
+  const lista = el('ul');
+  for (const tarefa of tarefas) {
+    const li = el('li'), texto = el('div'), botao = el('button', 'btn', tarefa.leadId ? 'Abrir' : 'Ver leads');
+    texto.append(el('b', '', tarefa.nome), el('span', '', tarefa.acao));
+    botao.onclick = () => { fecharTarefas(); if (tarefa.leadId) abrirFicha(tarefa.leadId); else irPara('leads'); };
+    li.append(texto, botao);
+    lista.append(li);
+  }
+  pop.replaceChildren(el('h2', '', 'Para fazer hoje'), tarefas.length ? lista : el('p', '', 'Nada para fazer hoje. Tudo em dia.'));
+  pop.hidden = false;
+  const caixa = $('#menu-tarefas').getBoundingClientRect();
+  pop.style.left = `${caixa.right + 12}px`;
+  pop.style.bottom = `${window.innerHeight - caixa.bottom}px`;
+  $('#menu-tarefas').setAttribute('aria-expanded', 'true');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  $('#menu-tarefas').onclick = () => ($('#tarefas-pop').hidden ? abrirTarefas() : fecharTarefas());
+  document.addEventListener('click', (e) => { if (!e.target.closest('#tarefas-pop, #menu-tarefas')) fecharTarefas(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharTarefas(); });
   const lateral = $('aside');
   lateral.classList.toggle('recolhido', localStorage.getItem('crm.menu') === 'recolhido');
   $('#menu-recolher').onclick = () => {

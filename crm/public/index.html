@@ -21,10 +21,12 @@
     <button data-t="config"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8M20 6h0M4 12h2M14 12h6M4 18h10M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span>Configurações</span></button>
   </nav>
   <div class="rodape-lateral">
-    <div class="cartao-menu"><i class="ponto"></i><span id="menu-status"></span></div>
+    <button class="cartao-menu" id="menu-tarefas" aria-haspopup="true" aria-expanded="false" aria-controls="tarefas-pop"><i class="ponto"></i><span id="menu-status"></span></button>
     <div class="cartao-menu"><span class="avatar" id="menu-avatar"></span><span id="menu-usuario"></span></div>
   </div>
 </aside>
+
+<div id="tarefas-pop" role="dialog" aria-label="Tarefas de hoje" hidden></div>
 
 <main>
   <div id="aviso" class="aviso" role="alert" hidden></div>
@@ -73,8 +75,7 @@
     <div class="seg abas" id="fase">
       <button data-f="" aria-pressed="true">Todos <span class="n"></span></button>
       <button data-f="avaliar" aria-pressed="false">Avaliar <span class="n"></span></button>
-      <button data-f="criar,criando" aria-pressed="false">Criar <span class="n"></span></button>
-      <button data-f="revisar" aria-pressed="false">Revisar <span class="n"></span></button>
+      <button data-f="criar,criando,revisar" aria-pressed="false">Preparar <span class="n"></span></button>
       <button data-f="enviar,abordado,apresentado,preco,aceitou" aria-pressed="false">Venda <span class="n"></span></button>
       <button data-f="cliente,perdido,cancelado,descartada" aria-pressed="false">Encerrados <span class="n"></span></button>
     </div>
@@ -144,7 +145,7 @@
 <script src="/ficha.js"></script>
 <script src="/leads.js"></script>
 <script src="/captura.js"></script>
-<script src="/criacao.js"></script>
+<script src="/envio.js"></script>
 <script src="/config.js"></script>
 </body>
 </html>

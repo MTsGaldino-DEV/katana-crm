@@ -1,7 +1,7 @@
 // Funil e motivos de perda. A ordem é a do funil.
 const STATUSES = [
   ['avaliar', 'Avaliar', 'preparo'],
-  ['criar', 'Criar biolink', 'preparo'],
+  ['criar', 'Preparar', 'preparo'],
   ['criando', 'Criando', 'preparo'],
   ['revisar', 'Revisar', 'preparo'],
   ['enviar', 'Enviar prospecção', 'venda'],
