@@ -202,3 +202,48 @@ dialog::backdrop{background:rgba(17,17,17,.5)}
 .conferencia .btn{margin-top:8px}
 #conferir-andamento{font-size:13px}
 td.acao{white-space:nowrap}td.acao>span{margin-right:10px}
+
+/* movimento: troca de tela/aba, cartões, modal */
+@keyframes entra{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes aparece{from{opacity:0}to{opacity:1}}
+@keyframes modal{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+section.on,[data-aba]:not([hidden]),#kanban:not([hidden]),#lista:not([hidden]){animation:entra .32s cubic-bezier(.2,.7,.2,1) both}
+section.on .numeros>*,section.on .graficos>*,section.on .hoje,section.on .fontes>*{animation:entra .42s cubic-bezier(.2,.7,.2,1) both}
+section.on .numeros>:nth-child(2),section.on .graficos>:nth-child(1){animation-delay:.05s}
+section.on .numeros>:nth-child(3),section.on .graficos>:nth-child(2){animation-delay:.1s}
+section.on .numeros>:nth-child(4),section.on .hoje{animation-delay:.15s}
+dialog[open]{animation:modal .26s cubic-bezier(.2,.7,.2,1)}
+dialog[open]::backdrop{animation:aparece .26s ease-out}
+body{transition:grid-template-columns .28s cubic-bezier(.2,.7,.2,1)}
+.btn,.pilula,.seg button,.fonte,.lead,aside nav button,input,select,textarea{transition:background-color .18s,border-color .18s,color .18s,box-shadow .18s,transform .18s}
+.btn:active,.pilula:active,.seg button:active,.fonte:active{transform:scale(.97)}
+.lead:hover,.fonte:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(17,17,17,.08)}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(245,165,36,.2)}
+tr[data-id]{transition:background-color .15s}
+@media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
+
+/* barra de rolagem */
+*{scrollbar-width:thin;scrollbar-color:#C9C9CF transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:#C9C9CF;border-radius:999px;border:3px solid transparent;background-clip:content-box}
+*::-webkit-scrollbar-thumb:hover{background:var(--laranja);background-clip:content-box}
+aside,aside *{scrollbar-color:var(--lateral-2) transparent}
+
+/* listas suspensas */
+select{appearance:none;cursor:pointer;padding-right:40px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B6B72' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px}
+select:hover{border-color:var(--suave)}
+@supports(appearance:base-select){
+  select,select::picker(select){appearance:base-select}
+  select{background-image:none;padding-right:14px;display:flex;align-items:center;justify-content:space-between}
+  select::picker-icon{content:"";width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B6B72' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/contain no-repeat;transition:rotate .2s}
+  select:open::picker-icon{rotate:180deg}
+  select::picker(select){margin-top:6px;padding:6px;background:var(--cartao);border:1px solid var(--linha);border-radius:16px;box-shadow:0 14px 36px rgba(17,17,17,.18);max-height:min(320px,50vh);opacity:0;transform:translateY(-6px) scale(.98);transform-origin:top;transition:opacity .18s,transform .18s,overlay .18s allow-discrete,display .18s allow-discrete}
+  select:open::picker(select){opacity:1;transform:none}
+  @starting-style{select:open::picker(select){opacity:0;transform:translateY(-6px) scale(.98)}}
+  select::picker(select){scrollbar-width:thin;scrollbar-color:#C9C9CF transparent}
+  select option{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;cursor:pointer;font-weight:500}
+  select option:hover,select option:focus-visible{background:var(--fundo);outline:0}
+  select option:checked{background:var(--pessego);color:#8a5a00;font-weight:600}
+  select option::checkmark{order:1;margin-left:auto;color:var(--laranja)}
+}
