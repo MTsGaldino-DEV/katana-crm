@@ -116,9 +116,9 @@ acoesDaFicha.criar = (lead, container) => {
   container.append(linha);
 };
 
-// Subir na vercel: com o link salvo (bloco da ficha), libera Enviar prospecção.
+// Subir na vercel: depois de subir, cole o link (bloco da ficha) e siga para Enviar prospecção.
 acoesDaFicha.subir = (lead, container) => {
-  if (!lead.publicUrl) { container.append(el('p', 'muted', 'Suba a página na Vercel e cole o link abaixo para liberar o envio.')); return; }
+  if (!lead.publicUrl) container.append(el('p', 'muted', 'Suba a página na Vercel e cole o link abaixo para ele entrar na mensagem.'));
   const pronto = el('button', 'btn red', 'Pronto para enviar'), linha = el('div', 'row');
   pronto.onclick = () => aplicarStatus(lead, 'enviar');
   linha.append(pronto);
