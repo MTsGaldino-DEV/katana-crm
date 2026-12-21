@@ -64,10 +64,32 @@ function pedirMotivo() {
   });
 }
 
+// Pede o link da página na Vercel; devolve o link ou null se a pessoa cancelar.
+function pedirLink() {
+  const caixa = $('#link'), campo = $('#l-url');
+  campo.value = '';
+  caixa.returnValue = '';
+  return new Promise((resolve) => {
+    $('#l-ok').onclick = () => caixa.close(campo.value.trim());
+    $('#l-cancelar').onclick = () => caixa.close();
+    campo.onkeydown = (e) => { if (e.key === 'Enter') $('#l-ok').click(); };
+    caixa.onclose = () => resolve(caixa.returnValue || null);
+    caixa.showModal();
+  });
+}
+
 // Troca o status pelo servidor e atualiza as telas. Devolve false se o servidor recusou (a mensagem já está na tela).
+// Para Enviar prospecção sem link da página, pede o link antes e salva junto.
 async function mudarStatus(id, status, motivo) {
   aviso('');
-  try { await api(`/api/leads/${id}`, { method: 'PATCH', body: { status, motivo } }); }
+  try {
+    if (status === 'enviar' && !leads.find((l) => l.id === id)?.publicUrl) {
+      const publicUrl = await pedirLink();
+      if (!publicUrl) return false;
+      await api(`/api/leads/${id}`, { method: 'PATCH', body: { dados: { publicUrl } } });
+    }
+    await api(`/api/leads/${id}`, { method: 'PATCH', body: { status, motivo } });
+  }
   catch (erro) { aviso(erro.message); return false; }
   await recarregar();
   return true;

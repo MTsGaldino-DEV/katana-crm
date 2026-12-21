@@ -414,6 +414,7 @@ function createServer({
     if (corpo.status !== undefined) {
       const atual = await store.getLead(id);
       if (corpo.status === 'revisar' && !atual.slug) throw fail(400, 'Este lead ainda não tem página criada. Crie o biolink primeiro.');
+      if (corpo.status === 'enviar' && !atual.publicUrl) throw fail(400, 'Informe o link da página na Vercel antes de enviar a prospecção.');
       lead = await store.setStatus(id, corpo.status, { motivo: corpo.motivo });
     }
     return lead;

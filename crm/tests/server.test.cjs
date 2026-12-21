@@ -210,9 +210,10 @@ test('criar põe o lead em Criando e na fila', async (t) => {
   assert.equal((await enviar('POST', `/api/leads/${id}/criar`, respostas)).status, 400);
 });
 
-test('Enviar prospecção não exige link; Revisar sem página é recusado', async (t) => {
+test('arrastar para Enviar prospecção sem link da página é recusado', async (t) => {
   const { json, enviar } = await abrir(t);
   const id = await leadAprovado(json, enviar);
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'enviar' })).status, 400);
   assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'revisar' })).status, 400);
   assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'criar');
 });
@@ -355,8 +356,9 @@ test('sem arroba do dono, projeto ou endereço não publica', async (t) => {
   assert.equal((await json(`/api/leads/${id}`)).corpo.lead.status, 'revisar');
 });
 
-test('página feita por fora: salva o link e vai para Enviar prospecção', async (t) => {
+test('página feita por fora: salva o link e libera Enviar prospecção', async (t) => {
   const { enviar, id } = await abrirPublicacao(t);
+  assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'enviar' })).status, 400);
   assert.equal((await enviar('PATCH', `/api/leads/${id}`, { dados: { publicUrl: 'javascript:alert(1)' } })).status, 400);
   assert.equal((await enviar('PATCH', `/api/leads/${id}`, { dados: { publicUrl: 'https://meusite.com/barbearia' } })).corpo.lead.publicUrl, 'https://meusite.com/barbearia');
   assert.equal((await enviar('PATCH', `/api/leads/${id}`, { status: 'enviar' })).corpo.lead.status, 'enviar');
