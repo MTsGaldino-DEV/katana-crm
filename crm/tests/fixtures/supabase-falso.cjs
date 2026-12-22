@@ -2,14 +2,22 @@
 // supabase-js v2 que o banco.cjs usa. Nenhum teste pode tocar a rede.
 // Fidelidade que importa: linhas passam por JSON (como no fio), id repetido em insert dá
 // 23505, select sem range corta em `limite` linhas (max_rows do PostgREST) e filtros de
-// data comparam instantes (timestamptz), não texto.
+// data comparam instantes com microssegundos (timestamptz), não texto.
 
 const TABELAS = ['crm_leads', 'crm_capturas', 'crm_config'];
-const ehData = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v);
 const copia = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
+// timestamptz tem microssegundos: o instante é (segundos, fração completada a 6 dígitos), e
+// "Z" e "+00:00" são o mesmo instante. Nada de Date.parse, que cortaria em milissegundos.
+function instante(v) {
+  const m = typeof v === 'string' && v.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(?:Z|[+-]00(?::?00)?)$/);
+  return m ? `${m[1]}.${(m[2] ?? '').padEnd(6, '0')}` : null;
+}
+
 function igual(a, b) {
-  if (ehData(a) && ehData(b)) return Date.parse(a) === Date.parse(b);
+  const ia = instante(a);
+  const ib = instante(b);
+  if (ia && ib) return ia === ib;
   return String(a) === String(b);
 }
 
@@ -17,7 +25,9 @@ function comparar(a, b) {
   if (a === b) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
-  if (ehData(a) && ehData(b)) return Date.parse(a) - Date.parse(b);
+  const ia = instante(a);
+  const ib = instante(b);
+  if (ia && ib) return ia < ib ? -1 : ia > ib ? 1 : 0;
   return a < b ? -1 : 1;
 }
 

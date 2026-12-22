@@ -37,9 +37,15 @@ const COLUNAS_CONFIG = ['id', 'dados', 'atualizado_em'];
 const PROPRIEDADES_LEADS = new Set(PARES_LEADS.map(([propriedade]) => propriedade));
 const TAMANHO_PAGINA = 1000; // max_rows padrão do Supabase: cada consulta devolve no máximo isto.
 
-// Data como ISO com Z (o Postgres devolve "+00:00"). Valor que não é data passa direto.
+// Data como ISO com Z. O Postgres guarda microssegundos e devolve "+00:00" (sem zeros à direita):
+// por texto, "+00:00" vira "Z" e a fração é completada até ms, sem passar por Date, para não
+// perder os microssegundos que o filtro de versão (atualizado_em) compara. Fora desse formato
+// (outro fuso, sem fração de segundo...) cai no Date. Valor que não é data passa direto.
+const ISO_UTC = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(?:Z|[+-]00(?::?00)?)$/;
 function iso(valor) {
   if (valor == null) return null;
+  const m = typeof valor === 'string' && valor.match(ISO_UTC);
+  if (m) return `${m[1]}.${(m[2] ?? '').padEnd(3, '0')}Z`;
   const data = new Date(valor);
   return Number.isNaN(data.getTime()) ? valor : data.toISOString();
 }

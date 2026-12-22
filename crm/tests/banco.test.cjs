@@ -83,16 +83,38 @@ test('atualizarLead devolve false para um id que não existe', async () => {
   assert.equal(await banco.atualizarLead(leadCompleto({ id: 'nada' }), '2026-12-22T10:00:00.000Z'), false);
 });
 
-test('datas voltam em ISO com Z mesmo quando o banco devolve +00:00', async () => {
+test('datas voltam em ISO com Z e mantêm os microssegundos que o Postgres guarda', async () => {
   const supabase = supabaseFalso();
   const banco = criarBanco(supabase);
   await banco.salvarLeads([leadCompleto()]);
   supabase.tabelas.crm_leads[0].atualizado_em = '2026-12-22T10:00:00.123456+00:00';
   supabase.tabelas.crm_leads[0].capturado_em = '2026-12-20T10:00:00+00:00';
   const [lido] = await banco.listarLeads();
-  assert.equal(lido.atualizadoEm, '2026-12-22T10:00:00.123Z');
+  assert.equal(lido.atualizadoEm, '2026-12-22T10:00:00.123456Z');
   assert.equal(lido.capturadoEm, '2026-12-20T10:00:00.000Z');
+  // A versão lida volta inteira (com os microssegundos) e a atualização passa.
   assert.equal(await banco.atualizarLead({ ...lido, notas: 'X' }, lido.atualizadoEm), true);
+  assert.equal(supabase.tabelas.crm_leads[0].notas, 'X');
+});
+
+test('atualizarLead recusa uma versão que difere só nos microssegundos', async () => {
+  const supabase = supabaseFalso();
+  const banco = criarBanco(supabase);
+  await banco.salvarLeads([leadCompleto()]);
+  supabase.tabelas.crm_leads[0].atualizado_em = '2026-12-22T10:00:00.123456+00:00';
+  assert.equal(await banco.atualizarLead(leadCompleto({ notas: 'Y' }), '2026-12-22T10:00:00.123Z'), false);
+  assert.equal(await banco.atualizarLead(leadCompleto({ notas: 'Y' }), '2026-12-22T10:00:00.123457Z'), false);
+  assert.equal(supabase.tabelas.crm_leads[0].notas, 'ligar de manhã');
+});
+
+test('o novo carimbo é posterior à versão anterior, mesmo com microssegundos e relógio atrasado', async () => {
+  const supabase = supabaseFalso();
+  const banco = criarBanco(supabase);
+  await banco.salvarLeads([leadCompleto()]);
+  supabase.tabelas.crm_leads[0].atualizado_em = '2999-01-01T00:00:00.123456+00:00';
+  assert.equal(await banco.atualizarLead(leadCompleto(), '2999-01-01T00:00:00.123456Z'), true);
+  const novo = (await banco.listarLeads())[0].atualizadoEm;
+  assert.ok(novo > '2999-01-01T00:00:00.123456Z', novo);
 });
 
 test('inserirCaptura devolve false para id repetido', async () => {
@@ -150,10 +172,11 @@ test('erro de rede em inserirCaptura e atualizarLead é 502, não "false"', asyn
 // --- colunas gravadas x migration ---------------------------------------------------------
 const SQL = fs.readFileSync(path.join(__dirname, '..', '..', 'supabase', 'migrations', '0001_crm.sql'), 'utf8');
 
-function colunasDaMigration(tabela) {
-  const inicio = SQL.indexOf(`create table if not exists ${tabela} (`);
+function colunasDaMigration(tabela, sql = SQL) {
+  const texto = sql.replace(/\r/g, ''); // checkout no Windows pode trazer CRLF
+  const inicio = texto.indexOf(`create table if not exists ${tabela} (`);
   assert.notEqual(inicio, -1, `tabela ${tabela} não encontrada na migration`);
-  const corpo = SQL.slice(inicio).split(/\n\);/)[0].split('\n').slice(1);
+  const corpo = texto.slice(inicio).split(/\n\);/)[0].split('\n').slice(1);
   const todas = [];
   const obrigatorias = [];
   for (const linha of corpo) {
@@ -171,6 +194,17 @@ test('as colunas que o banco grava existem na migration', () => {
     assert.ok(todas.includes('id'), `o parser não achou as colunas de ${tabela}`);
     assert.deepEqual(gravadas.filter((c) => !todas.includes(c)), [], `${tabela}: o banco grava colunas que a migration não tem`);
     assert.deepEqual(obrigatorias.filter((c) => !gravadas.includes(c)), [], `${tabela}: colunas obrigatórias que o banco não grava`);
+    // Igualdade estrita: coluna nova na migration sem par em banco.cjs iria calada para `extras`.
+    assert.deepEqual([...todas].sort(), [...gravadas].sort(), `${tabela}: colunas da migration e do banco divergem`);
   }
   assert.deepEqual(colunasDaMigration('crm_leads').obrigatorias.sort(), ['fontes', 'id', 'identidades']);
+});
+
+test('o leitor da migration funciona também com quebras de linha CRLF', () => {
+  const crlf = SQL.replace(/\r?\n/g, '\r\n');
+  assert.ok(crlf.includes('\r\n'));
+  for (const tabela of ['crm_leads', 'crm_capturas', 'crm_config']) {
+    assert.deepEqual(colunasDaMigration(tabela, crlf), colunasDaMigration(tabela, SQL.replace(/\r/g, '')));
+    assert.ok(colunasDaMigration(tabela, crlf).todas.length >= 3);
+  }
 });
