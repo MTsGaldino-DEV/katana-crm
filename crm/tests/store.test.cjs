@@ -332,3 +332,57 @@ test('captura com id já gravado é recusada sem mexer nos leads', async () => {
   assert.equal(JSON.stringify(supabase.tabelas.crm_leads), antes);
   assert.equal(supabase.tabelas.crm_capturas.length, 1);
 });
+
+test('captura não apaga o que outro computador gravou no lead entre a leitura e a gravação', async () => {
+  const { banco, store: pcB } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Barbearia do Zé', 'aa')]);
+  const [{ id }] = (await pcB.listLeads()).leads;
+  let tentativas = 0;
+  const pcA = createStore({
+    ...banco,
+    async atualizarLead(lead, versao) {
+      if (++tentativas === 1) await pcB.setStatus(id, 'criar');
+      return banco.atualizarLead(lead, versao);
+    },
+  }, { precos });
+
+  await pcA.saveCapture(doOsm({ avaliacoes: 10, nota: 4.5 }));
+
+  assert.equal(tentativas, 2);
+  const lead = await pcA.getLead(id);
+  assert.equal(lead.status, 'criar');
+  assert.deepEqual(lead.historico.map((item) => item.para), ['criar']);
+  assert.deepEqual(lead.fontes, ['maps', 'osm']);
+  assert.equal(lead.identidades.length, 2);
+  assert.deepEqual([lead.avaliacoes, lead.nota], [10, 4.5]);
+  const [ultima] = (await pcA.listCaptures()).captures;
+  assert.deepEqual([ultima.novos, ultima.repetidos], [0, 1]);
+});
+
+test('captura que não muda nada nos leads existentes não grava neles', async () => {
+  const { banco } = await novaLoja();
+  const leads = [doMaps('Um', 'aa', { avaliacoes: 5, nota: 4 }), doMaps('Dois', 'bb', { telefone: null })];
+  await gravarMaps(banco, 'google-maps-1', leads);
+  const chamadas = { atualizarLead: 0, salvarLeads: 0 };
+  const contado = {
+    ...banco,
+    async atualizarLead(...args) { chamadas.atualizarLead++; return banco.atualizarLead(...args); },
+    async salvarLeads(...args) { chamadas.salvarLeads++; return banco.salvarLeads(...args); },
+  };
+  const store = createStore(contado, { precos });
+  await store.saveCapture({ consulta: 'de novo', leads });
+  assert.deepEqual(chamadas, { atualizarLead: 0, salvarLeads: 0 });
+  const [ultima] = (await store.listCaptures()).captures;
+  assert.deepEqual([ultima.novos, ultima.repetidos], [0, 2]);
+});
+
+test('captura com conflito que não resolve vira 409 e não grava a captura', async () => {
+  const { banco, supabase, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Barbearia do Zé', 'aa')]);
+  let tentativas = 0;
+  banco.atualizarLead = async () => { tentativas++; return false; };
+  await assert.rejects(store.saveCapture(doOsm()), { status: 409, message: /outro computador/ });
+  assert.equal(tentativas, 5);
+  assert.equal(supabase.tabelas.crm_capturas.length, 1);
+  assert.deepEqual(supabase.tabelas.crm_leads[0].fontes, ['maps']);
+});
