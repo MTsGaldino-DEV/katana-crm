@@ -6,6 +6,9 @@ const path = require('node:path');
 const test = require('node:test');
 const { chromium } = require('playwright');
 const { createServer } = require('../server.cjs');
+const { criarBanco } = require('../lib/banco.cjs');
+const { supabaseFalso } = require('./fixtures/supabase-falso.cjs');
+const { semear } = require('./fixtures/semear.cjs');
 
 const doMaps = (nome, lugar, extra = {}) => ({
   nome, telefone: `(33) 9${lugar.charCodeAt(0)}00-0000`, endereco: `Rua ${lugar}, 1`, site: null,
@@ -17,9 +20,9 @@ const doMaps = (nome, lugar, extra = {}) => ({
 // Falha de script ou de CSP no console derruba o teste.
 async function abrirUi(t, leads, { largura = 1280, servidor = {} } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-ui-'));
-  await fs.mkdir(path.join(dataDir, 'capturas'));
-  await fs.writeFile(path.join(dataDir, 'capturas', 'maps-teste.json'), JSON.stringify({ consulta: 'barbearias em gv', leads }));
-  const server = createServer({ dataDir, ...servidor });
+  const banco = criarBanco(supabaseFalso());
+  await semear(banco, [{ id: 'maps-teste', consulta: 'barbearias em gv', leads }]);
+  const server = createServer({ banco, dataDir, ...servidor });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch();
   t.after(async () => {

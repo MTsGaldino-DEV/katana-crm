@@ -5,6 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { createServer } = require('../server.cjs');
+const { criarBanco } = require('../lib/banco.cjs');
+const { supabaseFalso } = require('./fixtures/supabase-falso.cjs');
+const { semear } = require('./fixtures/semear.cjs');
 
 const doMaps = (nome, lugar) => ({
   nome, telefone: '(33) 98839-8451', endereco: 'Rua A, 1', site: null,
@@ -13,14 +16,11 @@ const doMaps = (nome, lugar) => ({
 });
 
 // Abre o servidor em porta 0, numa pasta temporária, e fecha no fim do teste.
-async function abrir(t, { capturarMaps, semente = true, ...extras } = {}) {
+async function abrir(t, { capturarMaps, semente = true, supabase = supabaseFalso(), ...extras } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-server-'));
-  if (semente) {
-    await fs.mkdir(path.join(dataDir, 'capturas'));
-    await fs.writeFile(path.join(dataDir, 'capturas', 'maps-antiga.json'),
-      JSON.stringify({ consulta: 'barbearias em gv', leads: [doMaps('Barbearia Um', 'um')] }));
-  }
-  const server = createServer({ dataDir, capturarMaps, raiz: path.join(dataDir, 'raiz'), ...extras });
+  const banco = criarBanco(supabase);
+  if (semente) await semear(banco, [{ id: 'maps-antiga', consulta: 'barbearias em gv', leads: [doMaps('Barbearia Um', 'um')] }]);
+  const server = createServer({ banco, dataDir, capturarMaps, raiz: path.join(dataDir, 'raiz'), ...extras });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => {
@@ -48,7 +48,7 @@ async function abrir(t, { capturarMaps, semente = true, ...extras } = {}) {
     }
     throw new Error('A captura não terminou.');
   };
-  return { base, json, enviar, esperarJob, server, dataDir };
+  return { base, json, enviar, esperarJob, server, dataDir, banco };
 }
 
 test('aprova um lead e o Início reflete', async (t) => {
@@ -670,17 +670,16 @@ test('ao terminar uma captura, os leads novos são conferidos sozinhos', async (
 });
 
 test('início traz WhatsApp, entrada, captados no mês e por semana', async (t) => {
-  const { json, enviar, dataDir } = await abrir(t, { semente: false });
+  const { json, enviar, banco } = await abrir(t, { semente: false });
   const diasAtras = (n) => new Date(Date.now() - n * 86400000).toISOString();
   const mesDe = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(iso)).slice(0, 7);
   const antes = (mes) => { const [a, m] = mes.split('-').map(Number); return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`; };
   const datas = [diasAtras(0), diasAtras(8), diasAtras(40)];
-  await fs.mkdir(path.join(dataDir, 'capturas'));
-  await fs.writeFile(path.join(dataDir, 'capturas', 'maps-datas.json'), JSON.stringify({ consulta: 'x', leads: [
+  await semear(banco, [{ id: 'maps-datas', consulta: 'x', leads: [
     { ...doMaps('Hoje', 'hh'), capturado_em: datas[0] },
     { ...doMaps('Semana passada', 'ss'), telefone: '(33) 3271-0000', capturado_em: datas[1] },
     { ...doMaps('Antiga', 'aa'), capturado_em: datas[2] },
-  ] }));
+  ] }]);
   const { corpo: { leads } } = await json('/api/leads');
   const antiga = leads.find((lead) => lead.nome === 'Antiga');
   assert.equal((await enviar('PATCH', `/api/leads/${antiga.id}`, { status: 'cliente' })).status, 200);
@@ -697,11 +696,23 @@ test('início traz WhatsApp, entrada, captados no mês e por semana', async (t) 
 });
 
 test('início não quebra com data de captura inválida', async (t) => {
-  const { json, dataDir } = await abrir(t, { semente: false });
-  await fs.mkdir(path.join(dataDir, 'capturas'));
-  await fs.writeFile(path.join(dataDir, 'capturas', 'maps-ruim.json'), JSON.stringify({ consulta: 'x', leads: [{ ...doMaps('Data ruim', 'dd'), capturado_em: 'ontem' }] }));
+  const { json, banco } = await abrir(t, { semente: false });
+  await semear(banco, [{ id: 'maps-ruim', consulta: 'x', leads: [{ ...doMaps('Data ruim', 'dd'), capturado_em: 'ontem' }] }]);
   const { status, corpo } = await json('/api/inicio');
   assert.equal(status, 200);
   assert.equal(corpo.leads, 1);
-  assert.deepEqual(corpo.porSemana, Array(8).fill(0));
+  // Data que o banco não aceitaria (timestamptz) vira a da captura, agora (store.cjs): o lead entra na semana atual.
+  assert.deepEqual(corpo.porSemana, [...Array(7).fill(0), 1]);
+});
+
+test('banco fora do ar vira 502 e o servidor continua de pé', async (t) => {
+  const { json } = await abrir(t, {
+    semente: false,
+    supabase: supabaseFalso({ falhar: (tabela, op) => (op === 'select' && tabela === 'crm_leads' ? new Error('fetch failed') : null) }),
+  });
+  const leads = await json('/api/leads');
+  assert.equal(leads.status, 502);
+  assert.match(leads.corpo.error, /banco de dados/);
+  assert.equal((await json('/api/config')).status, 200);
+  assert.equal((await json('/api/leads')).status, 502); // continua respondendo
 });

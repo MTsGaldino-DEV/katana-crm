@@ -11,6 +11,8 @@ const { conferirLead } = require('./lib/conferencia.cjs');
 const { perfilGoogleDir, contasGoogle, atualizarContasGoogle } = require('./lib/google.cjs');
 const { createStore } = require('./lib/store.cjs');
 const { createConfig } = require('./lib/config.cjs');
+const { carregarEnv, credenciais, criarSupabase } = require('./lib/env.cjs');
+const { criarBanco } = require('./lib/banco.cjs');
 const { tarefasDeHoje, dataSP, preencher, reais, linkWhatsapp, linkMensagem, followupDevido } = require('./lib/hoje.cjs');
 const { STATUSES, MOTIVOS } = require('./lib/status.cjs');
 const { createQueue } = require('./lib/queue.cjs');
@@ -46,10 +48,11 @@ const objeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const textoCurto = (v) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 100 && !/[\u0000-\u001f]/.test(v);
 
 function createServer({
-  dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO, publicacao, conferencia = conferirLead, whatsapp,
+  banco, dataDir = path.join(__dirname, 'data'), raiz = path.join(__dirname, '..'), capturarMaps, osm, instagram, criador, limiteAnexo = LIMITE_ANEXO, publicacao, conferencia = conferirLead, whatsapp,
 } = {}) {
-  const config = createConfig(dataDir);
-  const store = createStore(dataDir, {
+  banco ??= criarBanco(criarSupabase());
+  const config = createConfig(banco);
+  const store = createStore(banco, {
     precos: async () => { const { entradaCents, mensalidadeCents } = await config.read(); return { entradaCents, mensalidadeCents }; },
   });
   // O Playwright só é carregado quando uma captura real é pedida.
@@ -645,6 +648,8 @@ module.exports = { createServer };
 if (require.main === module) {
   const porta = Number(process.env.PORT || 3200);
   if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error('PORT inválida.');
+  carregarEnv();
+  try { credenciais(); } catch (erro) { console.error(erro.message); process.exit(1); }
   const server = createServer({ osm: require('./lib/osm.cjs').createOsm() });
   server.on('error', (erro) => { console.error('Não foi possível iniciar o Katana:', erro.message); process.exitCode = 1; });
   server.listen(porta, '127.0.0.1', () => {
