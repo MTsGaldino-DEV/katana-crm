@@ -3,7 +3,6 @@
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const realSite = require('./site.cjs');
@@ -17,7 +16,8 @@ const IMAGEM = /\.(jpe?g|png|webp)$/i;
 const GERADO = /^(link-|folha-|shot)/;
 const existe = (arquivo) => fs.access(arquivo).then(() => true, () => false);
 
-const pastaSkill = () => path.join(os.homedir(), '.claude', 'skills', 'biolink').replaceAll('\\', '/');
+// A skill vai junto com o projeto (.claude/skills/biolink): vale em qualquer computador que clonar o repositório.
+const pastaSkill = () => path.join(__dirname, '..', '..', '.claude', 'skills', 'biolink').replaceAll('\\', '/');
 
 // Os argumentos do teste que funcionou (docs/superpowers/specs/2026-12-14-spike-biolink.md), um comando por regra:
 // o modo dontAsk casa o texto exato, então nada de curinga em cp, mkdir, python solto ou npx solto.
