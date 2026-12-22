@@ -46,8 +46,14 @@ aparecem no outro. Matheus sempre usa o CRM com internet. Com os dados num banco
   passam a ler e gravar no Supabase. A junção de capturas acontece na gravação
   (mesma identidade ou mesmo telefone de outra fonte é o mesmo lead), não a cada
   leitura. O resto do CRM não muda.
-- **Chave:** `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` em `crm/.env`, fora
-  do git, com `crm/.env.example` versionado. O servidor segue só em `127.0.0.1`.
+- **Chave:** `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` (nomes do painel
+  novo do Supabase; `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` também valem) no
+  `.env` da raiz ou em `crm/.env`, fora do git, com `crm/.env.example` versionado.
+  A chave publicável não é usada pelo servidor. O servidor segue só em `127.0.0.1`.
+- **Dois PCs ao mesmo tempo:** cada alteração de lead só grava se `atualizado_em`
+  ainda é o que foi lido (compare-and-swap); se mudou, relê e reaplica, até 5
+  vezes. Colunas extras de apoio à junção: `identidades`, `fontes`,
+  `telefone_chave`; campos do registro sem coluna própria ficam em `extras` (jsonb).
 - **Importação:** `crm/scripts/importar-supabase.cjs` sobe o `crm/data/` de um
   PC. Roda neste PC agora e no outro quando houver acesso. Lead que já existe no
   banco: fica a versão com a última entrada de histórico mais recente.
