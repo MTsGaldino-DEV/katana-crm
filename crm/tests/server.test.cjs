@@ -31,7 +31,9 @@ async function abrir(t, { capturarMaps, semente = true, supabase = supabaseFalso
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     await new Promise((resolve) => server.close(resolve));
-    await fs.rm(dataDir, { recursive: true, force: true });
+    // A fila ainda grava o fila.json final depois que o item aparece como pronto: sem as tentativas, o rm corre com essa
+    // gravação e falha com ENOTEMPTY/EPERM (visto na suíte inteira, com os outros arquivos de teste em paralelo).
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   const json = async (url, opcoes) => {
     const resposta = await fetch(base + url, opcoes);
@@ -267,13 +269,16 @@ test('tentar de novo, ajustar e descartar a página', async (t) => {
 
 test('integrações: estado do Instagram e conexão em segundo plano', async (t) => {
   let abriu = 0;
-  const instagram = { estado: async () => ({ conectado: false }), conectar: async () => { abriu++; await new Promise((ok) => setTimeout(ok, 30)); } };
+  let liberar;
+  const aberto = new Promise((ok) => { liberar = ok; });
+  const instagram = { estado: async () => ({ conectado: false }), conectar: async () => { abriu++; await aberto; } };
   const { json, enviar } = await abrir(t, { instagram });
   assert.deepEqual((await json('/api/integracoes')).corpo.instagram, { conectado: false, identificando: false, conectando: false });
   assert.equal((await enviar('POST', '/api/integracoes/instagram/conectar', {})).status, 202);
   assert.equal((await enviar('POST', '/api/integracoes/instagram/conectar', {})).status, 409);
   assert.equal((await json('/api/integracoes')).corpo.instagram.conectando, true);
-  await new Promise((ok) => setTimeout(ok, 80));
+  liberar();
+  for (let i = 0; i < 100 && (await json('/api/integracoes')).corpo.instagram.conectando; i++) await new Promise((ok) => setTimeout(ok, 20));
   assert.equal((await json('/api/integracoes')).corpo.instagram.conectando, false);
   assert.equal(abriu, 1);
 });
