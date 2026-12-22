@@ -248,7 +248,31 @@ function createStore(dataDir, { precos }) {
     }
   }
 
+  // Lead digitado à mão: vira uma captura de um lead só (origem Manual), igual às demais.
+  async function criarLead(corpo) {
+    const entrada = objeto(corpo) ? corpo : {};
+    const limpo = Object.fromEntries(['nome', 'telefone', 'endereco', 'site', 'instagram', 'google_maps_url']
+      .map((campo) => [campo, typeof entrada[campo] === 'string' ? entrada[campo].trim() : '']));
+    if (!limpo.nome) throw fail(400, 'Informe o nome do lead.');
+    for (const [campo, valor] of Object.entries(limpo)) if (!textoValido(valor, campo === 'nome' ? 200 : 2000)) throw fail(400, 'Dados do lead inválidos.');
+    const arroba = limpo.instagram.match(/^@?([\w.]{1,30})$/);
+    if (arroba) limpo.instagram = `https://www.instagram.com/${arroba[1]}/`;
+    for (const campo of ['site', 'instagram', 'google_maps_url']) {
+      if (limpo[campo] && !/^https?:\/\/[^\s/]+/i.test(limpo[campo])) throw fail(400, `O link de ${campo === 'site' ? 'site' : campo === 'instagram' ? 'Instagram' : 'Google Maps'} precisa começar com http:// ou https://.`);
+    }
+    const bruto = { ...Object.fromEntries(Object.entries(limpo).filter(([, valor]) => valor)), origem: 'Manual', capturado_em: new Date().toISOString() };
+    const telefone = normalizePhone(bruto.telefone);
+    const { leads } = await listLeads();
+    const idMaps = bruto.google_maps_url && identidade(bruto, '', 0);
+    if (leads.some((lead) => lead.id === idMaps || telefone && normalizePhone(lead.telefone) === telefone)) {
+      throw fail(409, 'Já existe um lead com esse telefone ou esse link do Maps.');
+    }
+    const capturaId = await saveCapture({ consulta: 'Lead manual', leads: [bruto] });
+    return getLead(identidade(bruto, capturaId, 0));
+  }
+
   return {
+    criarLead,
     async listCaptures() {
       const { captures, warnings } = await juntar();
       return { captures, warnings };

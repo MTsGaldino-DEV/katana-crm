@@ -67,9 +67,12 @@
   <section id="leads">
     <div class="topo">
       <div><h1>Leads</h1><p>Do que mais tem avaliações no Google para o que menos tem. Clique na linha para abrir a ficha.</p></div>
-      <div class="seg" id="modo">
-        <button data-m="lista" aria-pressed="true">Lista</button>
-        <button data-m="kanban" aria-pressed="false">Kanban</button>
+      <div class="row">
+        <button class="btn red" id="novo-lead">+ Novo lead</button>
+        <div class="seg" id="modo">
+          <button data-m="lista" aria-pressed="true">Lista</button>
+          <button data-m="kanban" aria-pressed="false">Kanban</button>
+        </div>
       </div>
     </div>
     <div class="seg abas" id="fase">
@@ -149,6 +152,26 @@
     <button class="btn" id="l-cancelar">Cancelar</button>
     <button class="btn red" id="l-ok">Salvar e enviar</button>
   </div>
+</dialog>
+
+<dialog id="novo" aria-labelledby="n-titulo">
+  <form method="dialog" id="n-form">
+    <h2 id="n-titulo">Novo lead</h2>
+    <p class="muted">Só o nome é obrigatório. O lead entra em Leads com o status Avaliar.</p>
+    <div id="n-aviso" class="aviso" role="alert" hidden></div>
+    <div class="grade">
+      <div class="larga"><label for="n-nome">Nome</label><input id="n-nome" name="nome" maxlength="200" required autocomplete="off"></div>
+      <div><label for="n-telefone">Telefone</label><input id="n-telefone" name="telefone" maxlength="40" inputmode="tel" placeholder="(33) 99999-9999" autocomplete="off"></div>
+      <div><label for="n-instagram">Instagram</label><input id="n-instagram" name="instagram" maxlength="500" placeholder="@usuario ou link" autocomplete="off"></div>
+      <div class="larga"><label for="n-endereco">Endereço</label><input id="n-endereco" name="endereco" maxlength="300" autocomplete="off"></div>
+      <div><label for="n-site">Site</label><input id="n-site" name="site" maxlength="2000" placeholder="https://" autocomplete="off"></div>
+      <div><label for="n-maps">Link do Google Maps</label><input id="n-maps" name="google_maps_url" maxlength="2000" placeholder="https://maps.google.com/…" autocomplete="off"></div>
+    </div>
+    <div class="row acoes">
+      <button type="button" class="btn" id="n-cancelar">Cancelar</button>
+      <button type="submit" class="btn red" id="n-ok">Adicionar lead</button>
+    </div>
+  </form>
 </dialog>
 
 <script src="/app.js"></script>

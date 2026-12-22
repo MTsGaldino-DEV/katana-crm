@@ -230,3 +230,16 @@ test('excluir esconde o lead, mesmo depois de capturar de novo', async (t) => {
   assert.deepEqual((await store.listLeads()).leads.map((l) => l.nome), ['B']);
   await assert.rejects(store.getLead(a.id), { status: 404 });
 });
+
+test('lead manual entra como Avaliar, vira @ em link e recusa telefone repetido', async (t) => {
+  const { store } = await novaLoja(t);
+  const lead = await store.criarLead({ nome: ' Barbearia Nova ', telefone: '(33) 98100-0001', instagram: '@nova.barber', site: '', google_maps_url: '' });
+  assert.equal(lead.nome, 'Barbearia Nova');
+  assert.equal(lead.status, 'avaliar');
+  assert.equal(lead.origem, 'Manual');
+  assert.equal(lead.instagram, 'https://www.instagram.com/nova.barber/');
+  assert.equal((await store.listLeads()).leads.length, 1);
+  await assert.rejects(store.criarLead({ nome: 'Outra', telefone: '33 98100-0001' }), { status: 409 });
+  await assert.rejects(store.criarLead({ nome: '' }), { status: 400 });
+  await assert.rejects(store.criarLead({ nome: 'X', site: 'javascript:alert(1)' }), { status: 400 });
+});

@@ -262,3 +262,18 @@ select:hover{border-color:var(--suave)}
   select option:checked{background:var(--pessego);color:#8a5a00;font-weight:600}
   select option::checkmark{order:1;margin-left:auto;color:var(--laranja)}
 }
+
+/* botões de link (Maps, Instagram, site, WhatsApp) e novo lead */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+a.chip{display:inline-flex;align-items:center;gap:7px;padding:6px 14px 6px 10px;border:1px solid var(--linha);border-radius:999px;background:var(--cartao);color:var(--texto);font-weight:600;font-size:13px;line-height:1.3;text-decoration:none;white-space:nowrap;transition:background-color .18s,border-color .18s,transform .18s,box-shadow .18s}
+a.chip svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--laranja);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+a.chip:hover{border-color:var(--laranja);background:var(--pessego);transform:translateY(-1px);box-shadow:0 4px 12px rgba(17,17,17,.08)}
+a.chip:active{transform:scale(.97)}
+td a.chip{padding:3px 10px 3px 8px;font-size:12px}
+td a.chip svg{width:14px;height:14px}
+.conferencia a.chip{padding:2px 10px 2px 8px;margin-left:4px}
+#novo{margin:auto;width:min(560px,calc(100vw - 32px));border:1px solid var(--linha);border-top:4px solid var(--laranja);border-radius:22px;padding:24px;box-shadow:0 24px 60px rgba(17,17,17,.35)}
+#novo h2{margin:0 0 6px;font-size:19px}
+#novo p{margin:0 0 16px}
+#novo .larga{grid-column:1/-1}
+#novo .acoes{justify-content:flex-end;gap:10px}

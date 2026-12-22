@@ -41,7 +41,7 @@ function celulaAvaliacoes(lead) {
 function celulaWhatsapp(lead) {
   const celula = el('td');
   if (lead.telefoneTipo === 'celular') {
-    celula.append(linkSeguro('celular', lead.whatsappLink) ?? el('span', '', 'celular'), el('small', '', lead.telefone ?? ''));
+    celula.append(chipLink('whatsapp', 'celular', lead.whatsappLink) ?? el('span', '', 'celular'), el('small', '', lead.telefone ?? ''));
   } else celula.append(el('span', lead.telefoneTipo ? '' : 'muted', lead.telefoneTipo ?? '—'));
   return celula;
 }
@@ -49,13 +49,13 @@ function celulaWhatsapp(lead) {
 function celulaSite(lead) {
   const celula = el('td'), estadoSite = lead.conferencia?.site.estado;
   const rotulo = estadoSite ? SITE[estadoSite] : lead.site ? 'não conferido' : 'sem site';
-  celula.append((lead.site && linkSeguro(rotulo, lead.site)) || el('span', estadoSite || lead.site ? '' : 'muted', rotulo));
+  celula.append((lead.site && chipLink('site', rotulo, lead.site)) || el('span', estadoSite || lead.site ? '' : 'muted', rotulo));
   return celula;
 }
 
 function celulaInstagram(lead) {
   const celula = el('td'), usuario = lead.instagram && handleDe(lead.instagram);
-  celula.append((usuario && linkSeguro(usuario, lead.instagram)) || el('span', usuario ? '' : 'muted', usuario || '—'));
+  celula.append((usuario && chipLink('instagram', usuario, lead.instagram)) || el('span', usuario ? '' : 'muted', usuario || '—'));
   return celula;
 }
 
@@ -178,6 +178,26 @@ kanban.addEventListener('drop', (e) => {
   soltarEm(id, coluna.dataset.s);
 });
 kanban.addEventListener('dragend', () => { arrastado = null; limparSobre(); });
+
+// Novo lead digitado à mão: grava no servidor, recarrega e abre a ficha.
+const formNovo = $('#n-form');
+$('#novo-lead').onclick = () => { formNovo.reset(); aviso('', false, $('#n-aviso')); $('#novo').showModal(); $('#n-nome').focus(); };
+$('#n-cancelar').onclick = () => $('#novo').close();
+$('#novo').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+formNovo.onsubmit = async (e) => {
+  e.preventDefault();
+  const botao = $('#n-ok');
+  botao.disabled = true;
+  aviso('', false, $('#n-aviso'));
+  try {
+    const { lead } = await api('/api/leads', { method: 'POST', body: Object.fromEntries(new FormData(formNovo)) });
+    $('#novo').close();
+    await recarregar();
+    irPara('leads');
+    await abrirFicha(lead.id);
+  } catch (erro) { aviso(erro.message, false, $('#n-aviso')); }
+  botao.disabled = false;
+};
 
 // Conferir todos: a fila anda no servidor, um lead por vez; aqui só se acompanha.
 $('#conferir-todos').onclick = async () => {

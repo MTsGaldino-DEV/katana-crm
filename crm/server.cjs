@@ -489,6 +489,7 @@ function createServer({
       if (method === 'GET' && pathname === '/api/estado') return enviar(200, { statuses: STATUSES, motivos: MOTIVOS });
       if (method === 'GET' && pathname === '/api/inicio') return enviar(200, await inicio());
       if (method === 'GET' && pathname === '/api/leads') return enviar(200, await store.listLeads());
+      if (method === 'POST' && pathname === '/api/leads') return enviar(201, { lead: await store.criarLead(await lerCorpo(req, LIMITE_CORPO_CAPTURA * 4)) });
       if (method === 'GET' && pathname === '/api/capturas') return enviar(200, await store.listCaptures());
       if (method === 'GET' && pathname === '/api/job') return enviar(200, job);
       if (method === 'GET' && pathname === '/api/config') return enviar(200, { config: await config.read() });

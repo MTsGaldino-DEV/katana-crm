@@ -599,3 +599,27 @@ test('"Conferir todos" mostra o andamento até concluir', async (t) => {
   assert.doesNotMatch(await page.locator('#ficha .conferencia').textContent(), /Ainda não conferido/);
   assert.deepEqual(erros, []);
 });
+
+test('Novo lead: o diálogo cria o lead, abre a ficha com os botões de link e recusa repetido', async (t) => {
+  const { page, erros } = await abrirUi(t, [doMaps('Barbearia Um', 'a')]);
+  await irParaLeads(page);
+  await page.click('#novo-lead');
+  await page.fill('#n-nome', 'Barbearia Manual');
+  await page.fill('#n-telefone', '(33) 98100-0077');
+  await page.fill('#n-instagram', '@manual.barber');
+  await page.fill('#n-site', 'https://manual.example.com');
+  await page.click('#n-ok');
+  await page.locator('#ficha a.chip.instagram').waitFor();
+  assert.equal(await page.locator('#f-nome').textContent(), 'Barbearia Manual');
+  assert.equal(await page.locator('#ficha a.chip.site').getAttribute('href'), 'https://manual.example.com');
+  assert.equal(await page.locator('#ficha a.chip.whatsapp').count(), 1);
+  await page.locator('#ficha button', { hasText: 'Fechar' }).click();
+  assert.equal(await page.locator('#lista tr[data-id]').count(), 2);
+  await page.click('#novo-lead');
+  await page.fill('#n-nome', 'Repetido');
+  await page.fill('#n-telefone', '(33) 98100-0077');
+  await page.click('#n-ok');
+  await page.locator('#n-aviso:not([hidden])').waitFor();
+  assert.match(await page.locator('#n-aviso').textContent(), /Já existe/);
+  assert.equal(erros.filter((e) => !/409/.test(e)).length, 0);
+});

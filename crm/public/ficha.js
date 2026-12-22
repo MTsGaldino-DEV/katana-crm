@@ -13,6 +13,23 @@ function linkSeguro(texto, endereco) {
   a.rel = 'noopener noreferrer';
   return a;
 }
+// Botão de link com ícone (Maps, Instagram, site, WhatsApp, outros). Mesma regra de segurança do linkSeguro.
+const ICONES = {
+  maps: ['M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z', 'M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'],
+  instagram: ['M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M17.5 6.5h.01'],
+  site: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M3 12h18', 'M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z'],
+  whatsapp: ['M4 20l1.3-4.2A8 8 0 1 1 8.4 18.8z', 'M9 9.5c.3 2.2 2.3 4.2 5.5 5l1-1.3-1.8-1-.8.7c-.8-.3-1.6-1.1-1.9-1.9l.7-.8-1-1.8z'],
+  link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+};
+function chipLink(tipo, texto, endereco) {
+  const a = linkSeguro('', endereco ?? '');
+  if (!a) return null;
+  const icone = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  ICONES[tipo].forEach((d) => icone.append(svg('path', { d })));
+  a.className = `chip ${tipo}`;
+  a.append(icone, el('span', '', texto));
+  return a;
+}
 const temSite = (lead) => Boolean(linkSeguro('', lead.site ?? ''));
 const quando = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR'); };
 
@@ -55,13 +72,14 @@ function blocoDados(lead) {
   const contato = [lead.endereco, lead.telefone].filter(Boolean);
   if (contato.length) { const p = el('p'); p.append(...contato.flatMap((t, i) => (i ? [document.createElement('br'), t] : [t]))); bloco.append(p); }
   const links = [
-    linkSeguro('Ver no Google Maps', lead.linkMaps ?? ''), linkSeguro('Ver Instagram', lead.instagram ?? ''), linkSeguro('Ver site', lead.site ?? ''),
-    ...(lead.links ?? []).map((url) => { try { return linkSeguro(new URL(url).hostname, url); } catch { return null; } }),
+    chipLink('maps', 'Google Maps', lead.linkMaps), chipLink('instagram', 'Instagram', lead.instagram), chipLink('site', 'Site', lead.site),
+    lead.telefoneTipo === 'celular' ? chipLink('whatsapp', 'WhatsApp', lead.whatsappLink) : null,
+    ...(lead.links ?? []).map((url) => { try { return chipLink('link', new URL(url).hostname, url); } catch { return null; } }),
   ].filter(Boolean);
   if (links.length) {
-    const p = el('p');
-    links.forEach((a, i) => p.append(...(i ? [' · ', a] : [a])));
-    bloco.append(p);
+    const linha = el('div', 'chips');
+    linha.append(...links);
+    bloco.append(linha);
   }
   return bloco;
 }
@@ -85,7 +103,7 @@ function blocoConferencia(lead) {
       const p = el('p');
       p.dataset.c = chave;
       p.append(el('b', '', `${nome}: `), texto);
-      const link = url ? linkSeguro('abrir', url) : null;
+      const link = url ? chipLink(chave, 'Abrir', url) : null;
       if (link) p.append(' · ', link);
       bloco.append(p);
     }
