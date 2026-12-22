@@ -80,6 +80,31 @@ function montar(gravado) {
   return lead;
 }
 
+// Soma a um lead o que as capturas trouxeram dele (identidade, fonte, telefone, avaliação). Devolve se mudou algo.
+function juntarNoLead(lead, passos, fonte) {
+  let mudou = false;
+  for (const { chave, telefone, avaliacoes, nota } of passos) {
+    if (!lead.identidades.includes(chave)) {
+      lead.identidades.push(chave);
+      mudou = true;
+    }
+    if (!lead.fontes.includes(fonte)) {
+      lead.fontes.push(fonte);
+      mudou = true;
+    }
+    if (telefone && !lead.telefoneChave) {
+      lead.telefoneChave = telefone;
+      mudou = true;
+    }
+    // Avaliação nova vale sobre a antiga.
+    if (avaliacoes !== null && (lead.avaliacoes !== avaliacoes || lead.nota !== nota)) {
+      Object.assign(lead, { avaliacoes, nota });
+      mudou = true;
+    }
+  }
+  return mudou;
+}
+
 // Ordem de captura: o script do Maps grava um capturado_em por lead; no empate, o id.
 const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const porCaptura = (a, b) => comparar(a.capturadoEm ?? '', b.capturadoEm ?? '') || comparar(a.id, b.id);
@@ -172,6 +197,19 @@ function createStore(banco, { precos }) {
     });
   }
 
+  // Lead que já existia: só grava se ninguém mudou o lead desde a leitura, para a captura não apagar
+  // status ou observações que outro computador gravou. Se mudou, relê e junta de novo sobre o que está lá.
+  async function gravarJuncao(lido, passos, fonte) {
+    let lead = lido; // já com a junção aplicada na memória
+    for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
+      if (await banco.atualizarLead(semDerivados(lead), lead.atualizadoEm)) return;
+      lead = (await banco.listarLeads()).find((item) => item.id === lido.id);
+      if (!lead) return; // apagado por fora do CRM: nada onde juntar
+      if (!juntarNoLead(lead, passos, fonte)) return; // o outro computador já gravou tudo isto
+    }
+    throw fail(409, 'Esta ficha mudou em outro computador. Tente de novo.');
+  }
+
   // Grava a captura e junta os leads aqui, na gravação: mesma identidade, ou mesmo telefone vindo
   // de outra fonte, é o mesmo lead. Excluídos entram na busca, para recapturar não trazê-los de volta.
   // O id do lead fica fixo na criação: capturas fora de ordem não trocam o id de quem já tem status.
@@ -193,7 +231,8 @@ function createStore(banco, { precos }) {
       if (!Number.isFinite(instante)) instante = Date.now();
       const capturadoEm = new Date(instante).toISOString();
 
-      const porIdentidade = new Map(), porTelefone = new Map(), alterados = new Set();
+      const porIdentidade = new Map(), porTelefone = new Map();
+      const criados = new Set(), juncoes = new Map(); // lead existente → o que esta captura trouxe dele
       const indexarTelefone = (telefone, lead) => {
         const lista = porTelefone.get(telefone) ?? [];
         if (!lista.includes(lead)) porTelefone.set(telefone, [...lista, lead]);
@@ -203,6 +242,7 @@ function createStore(banco, { precos }) {
         if (lead.telefoneChave) indexarTelefone(lead.telefoneChave, lead);
       }
 
+      // Cada lead bruto conta uma vez aqui, como novo ou repetido, mesmo que a gravação tente de novo.
       let novos = 0, repetidos = 0;
       capture.leads.forEach((bruto, indice) => {
         if (!objeto(bruto)) return;
@@ -216,37 +256,25 @@ function createStore(banco, { precos }) {
           // A coluna é de data: texto que não é data vira a data da captura.
           if (!Number.isFinite(Date.parse(dados.capturadoEm))) dados.capturadoEm = capturadoEm;
           lead = { ...dados, ...novoRegistro(), id: chave, identidades: [], fontes: [], telefoneChave: telefone, excluido: false };
-          alterados.add(lead);
+          criados.add(lead);
         }
-        if (!porIdentidade.has(chave)) {
-          porIdentidade.set(chave, lead);
-          lead.identidades.push(chave);
-          alterados.add(lead);
-        }
-        if (!lead.fontes.includes(fonte)) {
-          lead.fontes.push(fonte);
-          alterados.add(lead);
-        }
-        if (telefone) {
-          if (!lead.telefoneChave) {
-            lead.telefoneChave = telefone;
-            alterados.add(lead);
-          }
-          indexarTelefone(telefone, lead);
-        }
-        // Avaliação nova vale sobre a antiga.
-        const avaliacoes = inteiroOuNull(bruto.avaliacoes);
-        const nota = notaOuNull(bruto.nota);
-        if (avaliacoes !== null && (lead.avaliacoes !== avaliacoes || lead.nota !== nota)) {
-          Object.assign(lead, { avaliacoes, nota });
-          alterados.add(lead);
+        if (!porIdentidade.has(chave)) porIdentidade.set(chave, lead);
+        if (telefone) indexarTelefone(telefone, lead);
+        // A junção vale já na memória, para os próximos leads desta captura casarem certo.
+        const passo = { chave, telefone, avaliacoes: inteiroOuNull(bruto.avaliacoes), nota: notaOuNull(bruto.nota) };
+        const mudou = juntarNoLead(lead, [passo], fonte);
+        if (!criados.has(lead)) {
+          const juncao = juncoes.get(lead) ?? { passos: [], mudou: false };
+          juncao.passos.push(passo);
+          juncao.mudou ||= mudou;
+          juncoes.set(lead, juncao);
         }
       });
 
-      // Os leads antes da captura: se a captura falhar depois, gravar de novo só repete a junção.
-      // ponytail: o upsert grava a linha inteira lida acima; uma mudança de outro PC no meio
-      // dessa ida e volta se perderia. Passar os leads já existentes por atualizarLead se acontecer.
-      await banco.salvarLeads([...alterados].map(semDerivados));
+      // Leads antes da captura: se algo falhar no meio, a captura não entra e gravar de novo só
+      // repete a junção. Novos numa gravação só; existentes um a um, com compare-and-swap.
+      if (criados.size) await banco.salvarLeads([...criados].map(semDerivados));
+      for (const [lido, { passos, mudou }] of juncoes) if (mudou) await gravarJuncao(lido, passos, fonte);
       const resumo = { fonte, consulta: texto(capture.consulta) ?? 'Captura', capturadoEm, novos, repetidos };
       while (!(await banco.inserirCaptura({ id: capturaId, ...resumo }))) {
         // Outro computador gravou o mesmo id entre a leitura e agora.
