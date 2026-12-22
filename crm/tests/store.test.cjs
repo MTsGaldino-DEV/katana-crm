@@ -1,23 +1,21 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const os = require('node:os');
-const path = require('node:path');
 const test = require('node:test');
 const { createStore } = require('../lib/store.cjs');
+const { criarBanco } = require('../lib/banco.cjs');
+const { supabaseFalso } = require('./fixtures/supabase-falso.cjs');
+const { semear } = require('./fixtures/semear.cjs');
 
 const precos = async () => ({ entradaCents: 19700, mensalidadeCents: 2990 });
 
-async function novaLoja(t) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-store-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  return { dir, capturas: path.join(dir, 'capturas'), store: createStore(dir, { precos }) };
+// Cada teste tem o seu banco em memória; nenhum toca a rede.
+async function novaLoja() {
+  const supabase = supabaseFalso();
+  const banco = criarBanco(supabase);
+  return { banco, supabase, store: createStore(banco, { precos }) };
 }
 
-// Formato do arquivo que o script de captura do Maps grava: sem `fonte` e sem data no topo.
-async function gravarMaps(capturas, nome, leads) {
-  await fs.mkdir(capturas, { recursive: true });
-  await fs.writeFile(path.join(capturas, `${nome}.json`), JSON.stringify({ consulta: 'barbearias em gv', leads }));
-}
+// Mesmo formato que o script de captura do Maps grava: sem `fonte` e sem data no topo.
+const gravarMaps = (banco, id, leads) => semear(banco, [{ id, consulta: 'barbearias em gv', leads }], { precos });
 const doMaps = (nome, lugar, extra = {}) => ({
   nome, telefone: '(33) 98839-8451', endereco: 'Rua A, 1', site: null,
   google_maps_url: `https://www.google.com/maps/place/${lugar}/data=!4m7!3m6!1s0x${lugar}:0x1!8m2`,
@@ -28,9 +26,9 @@ const doOsm = (extra = {}) => ({
   leads: [{ nome: 'Barbearia do Zé', telefone: '+55 33 98839-8451', osm_url: 'https://www.openstreetmap.org/node/1', origem: 'OpenStreetMap', capturado_em: '2026-12-02T10:00:00+00:00', ...extra }],
 });
 
-test('mesma barbearia no Maps e no OSM com o mesmo telefone vira um lead e mantém o status', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-2026-12-01', [doMaps('Barbearia do Zé', 'aa')]);
+test('mesma barbearia no Maps e no OSM com o mesmo telefone vira um lead e mantém o status', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-2026-12-01', [doMaps('Barbearia do Zé', 'aa')]);
   const [lead] = (await store.listLeads()).leads;
   await store.setStatus(lead.id, 'criar');
 
@@ -50,28 +48,28 @@ test('mesma barbearia no Maps e no OSM com o mesmo telefone vira um lead e mant�
   assert.equal(captures[1].capturadoEm, '2026-12-01T10:00:00.000Z');
 });
 
-test('duas unidades do Maps com o mesmo telefone continuam separadas', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-1', [doMaps('Unidade centro', 'aa'), doMaps('Unidade bairro', 'bb')]);
+test('duas unidades do Maps com o mesmo telefone continuam separadas', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Unidade centro', 'aa'), doMaps('Unidade bairro', 'bb')]);
   assert.equal((await store.listLeads()).leads.length, 2);
   // O OSM com o mesmo telefone se junta à primeira, sem criar uma terceira.
   await store.saveCapture(doOsm());
   assert.equal((await store.listLeads()).leads.length, 2);
 });
 
-test('captura repetida conta como repetido', async (t) => {
-  const { capturas, store } = await novaLoja(t);
+test('captura repetida conta como repetido', async () => {
+  const { banco, store } = await novaLoja();
   const leads = [doMaps('Um', 'aa'), doMaps('Dois', 'bb', { telefone: null })];
-  await gravarMaps(capturas, 'google-maps-1', leads);
-  await gravarMaps(capturas, 'google-maps-2', leads.map((lead) => ({ ...lead, capturado_em: '2026-12-03T10:00:00.000Z' })));
+  await gravarMaps(banco, 'google-maps-1', leads);
+  await gravarMaps(banco, 'google-maps-2', leads.map((lead) => ({ ...lead, capturado_em: '2026-12-03T10:00:00.000Z' })));
   const { captures } = await store.listCaptures();
   assert.equal(captures[0].id, 'google-maps-2');
   assert.deepEqual([captures[0].novos, captures[0].repetidos], [0, 2]);
 });
 
-test('perdido sem motivo é recusado; criando só pelo sistema', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+test('perdido sem motivo é recusado; criando só pelo sistema', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
   const [{ id, status }] = (await store.listLeads()).leads;
   assert.equal(status, 'avaliar');
   await assert.rejects(store.setStatus(id, 'perdido'), { status: 400 });
@@ -89,11 +87,11 @@ test('perdido sem motivo é recusado; criando só pelo sistema', async (t) => {
   assert.ok((await store.setStatus(id, 'apresentado')).apresentadoEm);
 });
 
-test('cliente guarda o preço vigente', async (t) => {
-  const { dir, capturas } = await novaLoja(t);
+test('cliente guarda o preço vigente', async () => {
+  const { banco } = await novaLoja();
   let atual = { entradaCents: 19700, mensalidadeCents: 2990 };
-  const store = createStore(dir, { precos: async () => atual });
-  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const store = createStore(banco, { precos: async () => atual });
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
   const [{ id }] = (await store.listLeads()).leads;
   await store.setStatus(id, 'cliente');
   atual = { entradaCents: 29700, mensalidadeCents: 3990 };
@@ -103,24 +101,9 @@ test('cliente guarda o preço vigente', async (t) => {
   assert.equal(lead.mensalidadeCents, 2990);
 });
 
-test('arquivo de status corrompido é preservado', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
-  const [{ id }] = (await store.listLeads()).leads;
-  const arquivo = path.join(capturas, '.crm', 'stages.json');
-  await fs.mkdir(path.dirname(arquivo), { recursive: true });
-  for (const conteudo of ['{ "quebrado', '[]', `{"${id}":{"status":"nada"}}`]) {
-    await fs.writeFile(arquivo, conteudo);
-    await assert.rejects(store.listLeads(), { status: 422, message: /inválido e foi preservado/ });
-    await assert.rejects(store.setStatus(id, 'criar'), { status: 422 });
-    assert.equal(await fs.readFile(arquivo, 'utf8'), conteudo);
-    assert.deepEqual(await fs.readdir(path.dirname(arquivo)), ['stages.json']);
-  }
-});
-
-test('observação com revisão antiga é recusada', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+test('observação com revisão antiga é recusada', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
   const [{ id, revisao }] = (await store.listLeads()).leads;
 
   // Duas abas com a mesma revisão salvando ao mesmo tempo.
@@ -143,19 +126,18 @@ test('observação com revisão antiga é recusada', async (t) => {
   await assert.rejects(store.patchLead(id, {}), { status: 400 });
 });
 
-test('dados corrigidos e campos gravados por update aparecem no lead', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-1', [
+test('dados corrigidos e campos gravados por update aparecem no lead', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [
     doMaps('Um', 'aa', { site: 'https://www.instagram.com/um' }),
-    doMaps('Dois', 'bb', { site: 'https://instagram.com.exemplo.net/dois' }),
+    doMaps('Dois', 'bb', { site: 'https://instagram.com.exemplo.net/dois', capturado_em: '2026-12-01T10:00:01.000Z' }),
   ]);
-  await fs.writeFile(path.join(capturas, 'ruim.json'), '{');
   const { leads, warnings } = await store.listLeads();
   assert.equal(leads[0].instagram, 'https://www.instagram.com/um');
   assert.equal(leads[0].linkMaps, doMaps('Um', 'aa').google_maps_url);
   assert.deepEqual(leads[0].links, []);
   assert.equal(leads[1].instagram, null);
-  assert.deepEqual(warnings, ['Não foi possível ler ruim.json. O arquivo foi preservado.']);
+  assert.deepEqual(warnings, []);
 
   const { id } = leads[0];
   await store.patchLead(id, { dados: { telefone: '(33) 3271-0000', links: ['https://exemplo.com'] } });
@@ -169,9 +151,9 @@ test('dados corrigidos e campos gravados por update aparecem no lead', async (t)
   await assert.rejects(store.saveCapture({ fonte: '../fora', leads: [] }), { status: 400 });
 });
 
-test('status continua se uma captura mais antiga aparecer depois', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-1', [doMaps('Um', 'aa')]);
+test('status continua se uma captura mais antiga aparecer depois', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
   const [{ id }] = (await store.listLeads()).leads;
   await store.setStatus(id, 'abordado');
   // Arquivo restaurado ou copiado à mão, com data anterior: passa a ser o primeiro capturado.
@@ -182,9 +164,9 @@ test('status continua se uma captura mais antiga aparecer depois', async (t) => 
   assert.equal(leads[0].status, 'abordado');
 });
 
-test('lead expõe nota, avaliações, tipo de telefone e link do WhatsApp', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-2026-12-01', [
+test('lead expõe nota, avaliações, tipo de telefone e link do WhatsApp', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-2026-12-01', [
     doMaps('Com nota', 'aa', { avaliacoes: 312, nota: 4.8 }),
     doMaps('Sem nota', 'bb', { telefone: '(33) 3271-0000' }),
   ]);
@@ -200,19 +182,19 @@ test('lead expõe nota, avaliações, tipo de telefone e link do WhatsApp', asyn
   assert.equal(sem.whatsappLink, null);
 });
 
-test('captura mais nova com avaliações vale sobre a mais antiga sem elas', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-2026-12-01', [doMaps('Barbearia', 'aa')]);
-  await gravarMaps(capturas, 'google-maps-2026-12-05', [doMaps('Barbearia', 'aa', { avaliacoes: 40, nota: 4.2 })]);
+test('captura mais nova com avaliações vale sobre a mais antiga sem elas', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-2026-12-01', [doMaps('Barbearia', 'aa')]);
+  await gravarMaps(banco, 'google-maps-2026-12-05', [doMaps('Barbearia', 'aa', { avaliacoes: 40, nota: 4.2 })]);
   const { leads } = await store.listLeads();
   assert.equal(leads.length, 1);
   assert.equal(leads[0].avaliacoes, 40);
   assert.equal(leads[0].nota, 4.2);
 });
 
-test('avaliações e nota fora do possível viram null', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-2026-12-01', [
+test('avaliações e nota fora do possível viram null', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-2026-12-01', [
     doMaps('A', 'aa', { avaliacoes: -3, nota: 9 }), doMaps('B', 'bb', { avaliacoes: 'muitas', nota: 'boa' }),
   ]);
   for (const lead of (await store.listLeads()).leads) {
@@ -221,18 +203,18 @@ test('avaliações e nota fora do possível viram null', async (t) => {
   }
 });
 
-test('excluir esconde o lead, mesmo depois de capturar de novo', async (t) => {
-  const { capturas, store } = await novaLoja(t);
-  await gravarMaps(capturas, 'google-maps-2026-12-01', [doMaps('A', 'aa', { telefone: null }), doMaps('B', 'bb', { telefone: null })]);
+test('excluir esconde o lead, mesmo depois de capturar de novo', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-2026-12-01', [doMaps('A', 'aa', { telefone: null }), doMaps('B', 'bb', { telefone: null, capturado_em: '2026-12-01T10:00:01.000Z' })]);
   const [a] = (await store.listLeads()).leads;
   await store.excluir(a.id);
-  await gravarMaps(capturas, 'google-maps-2026-12-02', [doMaps('A', 'aa', { telefone: null })]);
+  await gravarMaps(banco, 'google-maps-2026-12-02', [doMaps('A', 'aa', { telefone: null })]);
   assert.deepEqual((await store.listLeads()).leads.map((l) => l.nome), ['B']);
   await assert.rejects(store.getLead(a.id), { status: 404 });
 });
 
-test('lead manual entra como Avaliar, vira @ em link e recusa telefone repetido', async (t) => {
-  const { store } = await novaLoja(t);
+test('lead manual entra como Avaliar, vira @ em link e recusa telefone repetido', async () => {
+  const { store } = await novaLoja();
   const lead = await store.criarLead({ nome: ' Barbearia Nova ', telefone: '(33) 98100-0001', instagram: '@nova.barber', site: '', google_maps_url: '' });
   assert.equal(lead.nome, 'Barbearia Nova');
   assert.equal(lead.status, 'avaliar');
@@ -242,4 +224,111 @@ test('lead manual entra como Avaliar, vira @ em link e recusa telefone repetido'
   await assert.rejects(store.criarLead({ nome: 'Outra', telefone: '33 98100-0001' }), { status: 409 });
   await assert.rejects(store.criarLead({ nome: '' }), { status: 400 });
   await assert.rejects(store.criarLead({ nome: 'X', site: 'javascript:alert(1)' }), { status: 400 });
+});
+
+// --- Banco compartilhado entre computadores ---
+
+test('dois computadores mudando o mesmo lead não perdem nenhuma alteração', async () => {
+  const { banco, store: pcA } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
+  // O PC B leu o lead e, antes de gravar, o PC A grava as observações: a primeira
+  // tentativa do B encontra outra versão no banco, relê e reaplica a mudança.
+  let tentativasB = 0;
+  const pcB = createStore({
+    ...banco,
+    async atualizarLead(lead, versao) {
+      if (++tentativasB === 1) await pcA.patchLead(lead.id, { notas: 'do PC A', revisao: null });
+      return banco.atualizarLead(lead, versao);
+    },
+  }, { precos });
+  const [{ id }] = (await pcA.listLeads()).leads;
+  await pcA.getLead(id);
+  await pcB.getLead(id);
+
+  await pcB.setStatus(id, 'criar');
+
+  assert.equal(tentativasB, 2);
+  for (const store of [pcA, pcB]) {
+    const lead = await store.getLead(id);
+    assert.equal(lead.notas, 'do PC A');
+    assert.equal(lead.status, 'criar');
+    assert.deepEqual(lead.historico.map((item) => item.tipo), ['nota', 'status']);
+  }
+});
+
+test('conflito que não resolve vira 409', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id }] = (await store.listLeads()).leads;
+  let tentativas = 0;
+  banco.atualizarLead = async () => { tentativas++; return false; };
+  await assert.rejects(store.setStatus(id, 'criar'), { status: 409, message: /outro computador/ });
+  assert.equal(tentativas, 5);
+  assert.equal((await store.getLead(id)).status, 'avaliar');
+});
+
+test('a junção acontece na gravação: a segunda captura não recria o lead', async () => {
+  const { banco, supabase, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Barbearia do Zé', 'aa')]);
+  await store.saveCapture(doOsm());
+  assert.equal((await store.listLeads()).leads.length, 1);
+  assert.equal(supabase.tabelas.crm_leads.length, 1);
+  assert.deepEqual(supabase.tabelas.crm_leads[0].fontes, ['maps', 'osm']);
+  assert.equal(supabase.tabelas.crm_leads[0].identidades.length, 2);
+  const [ultima] = (await store.listCaptures()).captures;
+  assert.deepEqual([ultima.fonte, ultima.novos, ultima.repetidos], ['osm', 0, 1]);
+});
+
+test('leads sem telefone de fontes diferentes continuam separados', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Barbearia do Zé', 'aa', { telefone: null })]);
+  await store.saveCapture(doOsm({ telefone: null }));
+  const { leads } = await store.listLeads();
+  assert.equal(leads.length, 2);
+  assert.notEqual(leads[0].id, leads[1].id);
+});
+
+test('lead excluído não volta ao recapturar', async () => {
+  const { banco, supabase, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Barbearia do Zé', 'aa')]);
+  const [{ id }] = (await store.listLeads()).leads;
+  await store.excluir(id);
+  await store.saveCapture({ consulta: 'de novo', leads: [doMaps('Barbearia do Zé', 'aa')] });
+  await store.saveCapture(doOsm()); // mesmo telefone, outra fonte
+  assert.deepEqual((await store.listLeads()).leads, []);
+  assert.equal(supabase.tabelas.crm_leads.length, 1);
+  assert.equal(supabase.tabelas.crm_leads[0].excluido, true);
+});
+
+test('um campo gravado pelo servidor sem coluna sobrevive', async () => {
+  const { banco, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id }] = (await store.listLeads()).leads;
+  await store.update(id, (r) => { r.naoAchado = ['x']; });
+  assert.deepEqual((await store.getLead(id)).naoAchado, ['x']);
+  // Outra mudança depois não apaga o campo.
+  await store.setStatus(id, 'criar');
+  assert.deepEqual((await store.getLead(id)).naoAchado, ['x']);
+});
+
+test('campos calculados na leitura não vão para o banco', async () => {
+  const { banco, supabase, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa', { site: 'https://www.instagram.com/um' })]);
+  const [lido] = (await store.listLeads()).leads;
+  assert.equal(lido.telefoneTipo, 'celular');
+  await store.update(lido.id, (r) => { r.naoAchado = []; });
+  await store.setStatus(lido.id, 'criar');
+  const [linha] = supabase.tabelas.crm_leads;
+  assert.deepEqual(Object.keys(linha.extras), ['naoAchado']);
+  assert.equal(linha.instagram, null); // o Instagram tirado do site é só leitura, como antes
+  assert.equal((await store.getLead(lido.id)).instagram, 'https://www.instagram.com/um');
+});
+
+test('captura com id já gravado é recusada sem mexer nos leads', async () => {
+  const { banco, supabase, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const antes = JSON.stringify(supabase.tabelas.crm_leads);
+  await assert.rejects(store.saveCapture({ leads: [doMaps('Dois', 'bb')] }, { id: 'google-maps-1' }), { status: 409 });
+  assert.equal(JSON.stringify(supabase.tabelas.crm_leads), antes);
+  assert.equal(supabase.tabelas.crm_capturas.length, 1);
 });

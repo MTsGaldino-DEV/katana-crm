@@ -1,9 +1,8 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const os = require('node:os');
-const path = require('node:path');
 const test = require('node:test');
 const { createConfig, MENSAGENS_PADRAO } = require('../lib/config.cjs');
+const { criarBanco } = require('../lib/banco.cjs');
+const { supabaseFalso } = require('./fixtures/supabase-falso.cjs');
 const { preencher, reais, linkWhatsapp, tarefasDeHoje } = require('../lib/hoje.cjs');
 
 const dias = (n) => new Date(Date.parse('2026-12-10T15:00:00Z') + n * 86400000).toISOString();
@@ -56,10 +55,8 @@ test('preenche preço e mantém variável sem valor', () => {
   assert.equal(linkWhatsapp('33 99811-1880'), 'https://wa.me/5533998111880?text=Fechou%2C%20quero%20minha%20p%C3%A1gina');
 });
 
-test('configuração: padrão, gravação parcial e recusas', async (t) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-config-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  const config = createConfig(dir);
+test('configuração: padrão, gravação parcial e recusas', async () => {
+  const config = createConfig(criarBanco(supabaseFalso()));
   const padrao = await config.read();
   assert.equal(padrao.entradaCents, 19700);
   assert.equal(padrao.mensalidadeCents, 2990);
@@ -76,14 +73,4 @@ test('configuração: padrão, gravação parcial e recusas', async (t) => {
   await assert.rejects(config.write({ mensagens: { inventada: 'x' } }), { status: 400 });
   await assert.rejects(config.write({ instagram: 5 }), { status: 400 });
   assert.equal((await config.read()).entradaCents, 25000);
-});
-
-test('configuração corrompida é preservada', async (t) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-config-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  await fs.writeFile(path.join(dir, 'config.json'), '{ quebrado');
-  const config = createConfig(dir);
-  await assert.rejects(config.read(), /config\.json/);
-  await assert.rejects(config.write({ instagram: 'x' }), /config\.json/);
-  assert.equal(await fs.readFile(path.join(dir, 'config.json'), 'utf8'), '{ quebrado');
 });

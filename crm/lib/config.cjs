@@ -1,6 +1,4 @@
-// Preços, contas do dono e modelos de mensagem, em dataDir/config.json.
-const fs = require('node:fs/promises');
-const path = require('node:path');
+// Preços, contas do dono e modelos de mensagem, numa linha só de crm_config (ver banco.cjs).
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const objeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -42,33 +40,26 @@ function validar(patch) {
   }
 }
 
-function createConfig(dataDir) {
-  const arquivo = path.join(dataDir, 'config.json');
+function createConfig(banco) {
   let fila = Promise.resolve();
 
   async function ler() {
-    let bruto;
-    try { bruto = await fs.readFile(arquivo, 'utf8'); } catch (erro) {
-      if (erro.code === 'ENOENT') return structuredClone(PADRAO);
-      throw erro;
-    }
-    let salvo;
-    try { salvo = JSON.parse(bruto); } catch { salvo = null; }
-    if (!objeto(salvo)) throw fail(500, 'O arquivo config.json está corrompido. Ele foi preservado: corrija ou apague o arquivo.');
+    const salvo = await banco.lerConfig();
+    if (salvo == null) return structuredClone(PADRAO);
+    if (!objeto(salvo)) throw fail(500, 'A configuração gravada no banco está corrompida. Ela foi preservada: corrija a linha de crm_config.');
     return { ...PADRAO, ...salvo, mensagens: { ...MENSAGENS_PADRAO, ...(objeto(salvo.mensagens) ? salvo.mensagens : {}) } };
   }
 
   return {
     read: ler,
+    // ponytail: as gravações deste processo vão em fila; dois PCs salvando no mesmo instante
+    // ficam com a última. Pôr compare-and-swap como nos leads se isso acontecer de verdade.
     write(patch) {
       const gravar = fila.then(async () => {
         validar(patch);
         const atual = await ler();
         const novo = { ...atual, ...patch, mensagens: { ...atual.mensagens, ...(patch.mensagens ?? {}) } };
-        await fs.mkdir(dataDir, { recursive: true });
-        const tmp = `${arquivo}.${process.pid}.tmp`;
-        await fs.writeFile(tmp, JSON.stringify(novo, null, 2) + '\n');
-        await fs.rename(tmp, arquivo);
+        await banco.gravarConfig(novo);
         return novo;
       });
       fila = gravar.catch(() => {});

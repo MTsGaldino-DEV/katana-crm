@@ -1,7 +1,5 @@
-// Capturas, leads e status em JSON. Base: crm.cjs do MTsGaldino-SuperCRM.
+// Capturas, leads e status no Supabase (as consultas ficam em banco.cjs). Base: crm.cjs do MTsGaldino-SuperCRM.
 // Nomes, endereços e links das capturas vêm da internet: aqui são só texto.
-const fs = require('node:fs/promises');
-const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { normalizePhone, tipoDeTelefone, linkDoWhatsapp } = require('./phone.cjs');
 const { STATUSES, MOTIVOS } = require('./status.cjs');
@@ -63,106 +61,45 @@ const dadosValidos = (dados) => objeto(dados) && Object.entries(dados).every(([c
   (campo === 'links' ? Array.isArray(valor) && valor.length <= 20 && valor.every(linkValido)
     : campo === 'publicUrl' ? linkValido(valor) && /^https?:\/\/[^\s/]+/i.test(valor) : linkValido(valor)));
 
-function createStore(dataDir, { precos }) {
-  const dirCapturas = path.join(dataDir, 'capturas');
-  const dirCrm = path.join(dirCapturas, '.crm');
-  const arquivoStatus = path.join(dirCrm, 'stages.json');
+// Calculados na leitura a partir do telefone: nunca vão para o banco.
+const DERIVADOS = ['telefoneTipo', 'whatsappLink'];
+const TENTATIVAS = 5;
+
+function semDerivados(lead) {
+  const gravavel = { ...lead };
+  for (const campo of DERIVADOS) delete gravavel[campo];
+  return gravavel;
+}
+
+// O lead como a tela recebe. O Instagram tirado do site também é só leitura, como no arquivo.
+function montar(gravado) {
+  const lead = { ...novoRegistro(), ...gravado };
+  lead.instagram ||= instagramDe(lead.site);
+  lead.telefoneTipo = tipoDeTelefone(lead.telefone);
+  lead.whatsappLink = linkDoWhatsapp(lead.telefone);
+  return lead;
+}
+
+// Ordem de captura: o script do Maps grava um capturado_em por lead; no empate, o id.
+const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const porCaptura = (a, b) => comparar(a.capturadoEm ?? '', b.capturadoEm ?? '') || comparar(a.id, b.id);
+
+function createStore(banco, { precos }) {
   let fila = Promise.resolve();
 
-  async function lerRegistros() {
-    let conteudo;
-    try { conteudo = await fs.readFile(arquivoStatus, 'utf8'); }
-    catch (erro) { if (erro.code === 'ENOENT') return {}; throw erro; }
-    let registros;
-    try { registros = JSON.parse(conteudo); } catch { /* tratado abaixo */ }
-    if (!objeto(registros) || !Object.entries(registros).every(([id, r]) => /^[a-f0-9]{64}$/.test(id) && registroValido(r))) {
-      throw fail(422, 'O arquivo de status está inválido e foi preservado. Restaure o backup antes de continuar.');
-    }
-    return registros;
+  // Neste processo, uma gravação por vez. Entre computadores, quem protege é o compare-and-swap de update.
+  function enfileirar(tarefa) {
+    const feito = fila.then(tarefa);
+    fila = feito.catch(() => {});
+    return feito;
   }
 
-  async function gravarRegistros(registros) {
-    await fs.mkdir(dirCrm, { recursive: true });
-    const temporario = path.join(dirCrm, `stages-${randomUUID()}.tmp`);
-    try {
-      await fs.writeFile(temporario, JSON.stringify(registros, null, 2) + '\n', { flag: 'wx' });
-      await fs.rename(temporario, arquivoStatus);
-    } finally { await fs.rm(temporario, { force: true }); }
-  }
-
-  // ponytail: relê todas as capturas a cada chamada; guardar em memória se a lista ficar lenta.
-  async function lerCapturas() {
-    const arquivos = await fs.readdir(dirCapturas).catch((erro) => { if (erro.code === 'ENOENT') return []; throw erro; });
-    const capturas = [], warnings = [];
-    for (const arquivo of arquivos.filter((nome) => nome.endsWith('.json'))) {
-      try {
-        const caminho = path.join(dirCapturas, arquivo);
-        const data = JSON.parse(await fs.readFile(caminho, 'utf8'));
-        if (!Array.isArray(data?.leads)) throw new Error('sem leads');
-        let quando = Date.parse(data.capturado_em ?? data.leads[0]?.capturado_em);
-        if (!Number.isFinite(quando)) quando = (await fs.stat(caminho)).mtimeMs;
-        capturas.push({
-          id: arquivo.slice(0, -5), fonte: texto(data.fonte) ?? 'maps', consulta: texto(data.consulta) ?? 'Captura',
-          capturadoEm: new Date(quando).toISOString(), leads: data.leads,
-        });
-      } catch {
-        warnings.push(`Não foi possível ler ${arquivo}. O arquivo foi preservado.`);
-      }
-    }
-    // Da mais antiga para a mais nova: vale o primeiro capturado.
-    capturas.sort((a, b) => a.capturadoEm.localeCompare(b.capturadoEm) || a.id.localeCompare(b.id));
-    return { capturas, warnings };
-  }
-
-  // Junta as capturas: mesma identidade, ou mesmo telefone vindo de outra fonte, é o mesmo lead.
-  async function juntar() {
-    const { capturas, warnings } = await lerCapturas();
-    const porIdentidade = new Map(), porTelefone = new Map(), leads = [], resumo = [];
-    for (const captura of capturas) {
-      let novos = 0, repetidos = 0;
-      captura.leads.forEach((bruto, indice) => {
-        if (!objeto(bruto)) return;
-        const chave = identidade(bruto, captura.id, indice);
-        const telefone = normalizePhone(bruto.telefone);
-        const mesmoTelefone = porTelefone.get(telefone) ?? [];
-        let lead = porIdentidade.get(chave) ?? mesmoTelefone.find((outro) => !outro.fontes.has(captura.fonte));
-        if (lead) repetidos++;
-        else {
-          novos++;
-          lead = { ids: [], fontes: new Set(), dados: dadosDoLead(bruto, captura) };
-          leads.push(lead);
-        }
-        if (!porIdentidade.has(chave)) {
-          porIdentidade.set(chave, lead);
-          lead.ids.push(chave);
-        }
-        lead.fontes.add(captura.fonte);
-        // As capturas vêm da mais antiga para a mais nova: avaliação nova vale sobre a antiga.
-        const avaliacoes = inteiroOuNull(bruto.avaliacoes);
-        if (avaliacoes !== null) Object.assign(lead.dados, { avaliacoes, nota: notaOuNull(bruto.nota) });
-        if (telefone && !mesmoTelefone.includes(lead)) porTelefone.set(telefone, [...mesmoTelefone, lead]);
-      });
-      const { id, fonte, consulta, capturadoEm } = captura;
-      resumo.push({ id, fonte, consulta, capturadoEm, novos, repetidos });
-    }
-    return { leads, captures: resumo.reverse(), warnings };
-  }
-
-  function montar({ ids, dados }, registros) {
-    // Se uma captura mais antiga aparecer depois, o id continua o que já tem status gravado.
-    const id = ids.find((item) => Object.hasOwn(registros, item)) ?? ids[0];
-    const lead = { ...dados, ...novoRegistro(), ...registros[id], id };
-    lead.instagram ||= instagramDe(lead.site);
-    lead.telefoneTipo = tipoDeTelefone(lead.telefone);
-    lead.whatsappLink = linkDoWhatsapp(lead.telefone);
-    return lead;
-  }
+  // ponytail: lê a tabela inteira a cada chamada; buscar só o lead pedido se a lista ficar lenta.
+  const lerLeads = async () => (await banco.listarLeads()).sort(porCaptura);
 
   async function listLeads() {
     await fila;
-    const registros = await lerRegistros();
-    const { leads, warnings } = await juntar();
-    return { leads: leads.map((lead) => montar(lead, registros)).filter((lead) => !lead.excluido), warnings };
+    return { leads: (await lerLeads()).filter((lead) => !lead.excluido).map(montar), warnings: [] };
   }
 
   async function getLead(id) {
@@ -171,25 +108,26 @@ function createStore(dataDir, { precos }) {
     return lead;
   }
 
-  // Toda alteração passa por esta fila: lê, muda e grava sem outra no meio.
+  // Lê o lead, aplica `mudar` e só grava se ninguém mudou o lead desde a leitura. Se outro
+  // computador gravou antes, relê e aplica `mudar` de novo, sobre o que ele gravou.
   function update(id, mudar) {
-    const salvar = fila.then(async () => {
-      const registros = await lerRegistros();
-      const { leads } = await juntar();
-      const lead = leads.find((item) => montar(item, registros).id === id);
-      if (!lead) throw fail(404, 'Lead não encontrado.');
-      const registro = registros[id] ?? novoRegistro();
-      mudar(registro);
-      if (!registroValido(registro)) throw new Error('Alteração inválida: nada foi gravado.');
-      registros[id] = registro;
-      await gravarRegistros(registros);
-      return montar(lead, registros);
+    return enfileirar(async () => {
+      for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
+        const gravado = (await banco.listarLeads()).find((item) => item.id === id);
+        if (!gravado) throw fail(404, 'Lead não encontrado.');
+        const antes = semDerivados(gravado);
+        const lead = structuredClone(antes);
+        mudar(lead);
+        const depois = { ...semDerivados(lead), id };
+        if (!registroValido(depois)) throw new Error('Alteração inválida: nada foi gravado.');
+        if (JSON.stringify(depois) === JSON.stringify(antes)) return montar(antes);
+        if (await banco.atualizarLead(depois, gravado.atualizadoEm)) return montar(depois);
+      }
+      throw fail(409, 'Esta ficha mudou em outro computador. Tente de novo.');
     });
-    fila = salvar.catch(() => {});
-    return salvar;
   }
 
-  // ponytail: exclusão só esconde (excluido:true); a captura e os anexos ficam em disco, e recapturar não traz o lead de volta.
+  // ponytail: exclusão só esconde (excluido:true); o lead fica no banco e recapturar não o traz de volta.
   const excluir = (id) => update(id, (registro) => { registro.excluido = true; });
 
   const anotar = (registro, tipo, descricao, extra) =>
@@ -234,18 +172,90 @@ function createStore(dataDir, { precos }) {
     });
   }
 
-  async function saveCapture(capture) {
+  // Grava a captura e junta os leads aqui, na gravação: mesma identidade, ou mesmo telefone vindo
+  // de outra fonte, é o mesmo lead. Excluídos entram na busca, para recapturar não trazê-los de volta.
+  // O id do lead fica fixo na criação: capturas fora de ordem não trocam o id de quem já tem status.
+  async function saveCapture(capture, { id } = {}) {
     const fonte = objeto(capture) ? capture.fonte ?? 'maps' : null;
     if (!['maps', 'osm'].includes(fonte) || !Array.isArray(capture.leads)) throw fail(400, 'Captura inválida.');
-    await fs.mkdir(dirCapturas, { recursive: true });
-    const conteudo = JSON.stringify({ ...capture, fonte }, null, 2) + '\n';
-    for (let quando = Date.now(); ; quando++) {
-      const id = `${fonte}-${new Date(quando).toISOString().replace(/[:.]/g, '-')}`;
-      try {
-        await fs.writeFile(path.join(dirCapturas, `${id}.json`), conteudo, { flag: 'wx' });
-        return id;
-      } catch (erro) { if (erro.code !== 'EEXIST') throw erro; }
-    }
+    if (id !== undefined && !(texto(id) && textoValido(id, 200))) throw fail(400, 'Captura inválida.');
+    return enfileirar(async () => {
+      const gravadas = new Set((await banco.listarCapturas()).map((captura) => captura.id));
+      if (id !== undefined && gravadas.has(id)) throw fail(409, 'Esta captura já foi gravada.');
+      let quando = Date.now();
+      const idNovo = () => `${fonte}-${new Date(quando).toISOString().replace(/[:.]/g, '-')}`;
+      let capturaId = id;
+      if (capturaId === undefined) {
+        while (gravadas.has(idNovo())) quando++;
+        capturaId = idNovo();
+      }
+      let instante = Date.parse(capture.capturado_em ?? capture.leads[0]?.capturado_em);
+      if (!Number.isFinite(instante)) instante = Date.now();
+      const capturadoEm = new Date(instante).toISOString();
+
+      const porIdentidade = new Map(), porTelefone = new Map(), alterados = new Set();
+      const indexarTelefone = (telefone, lead) => {
+        const lista = porTelefone.get(telefone) ?? [];
+        if (!lista.includes(lead)) porTelefone.set(telefone, [...lista, lead]);
+      };
+      for (const lead of await lerLeads()) {
+        for (const chave of [lead.id, ...lead.identidades]) if (!porIdentidade.has(chave)) porIdentidade.set(chave, lead);
+        if (lead.telefoneChave) indexarTelefone(lead.telefoneChave, lead);
+      }
+
+      let novos = 0, repetidos = 0;
+      capture.leads.forEach((bruto, indice) => {
+        if (!objeto(bruto)) return;
+        const chave = identidade(bruto, capturaId, indice);
+        const telefone = normalizePhone(bruto.telefone);
+        let lead = porIdentidade.get(chave) ?? (telefone ? porTelefone.get(telefone)?.find((outro) => !outro.fontes.includes(fonte)) : undefined);
+        if (lead) repetidos++;
+        else {
+          novos++;
+          const dados = dadosDoLead(bruto, { fonte, capturadoEm });
+          // A coluna é de data: texto que não é data vira a data da captura.
+          if (!Number.isFinite(Date.parse(dados.capturadoEm))) dados.capturadoEm = capturadoEm;
+          lead = { ...dados, ...novoRegistro(), id: chave, identidades: [], fontes: [], telefoneChave: telefone, excluido: false };
+          alterados.add(lead);
+        }
+        if (!porIdentidade.has(chave)) {
+          porIdentidade.set(chave, lead);
+          lead.identidades.push(chave);
+          alterados.add(lead);
+        }
+        if (!lead.fontes.includes(fonte)) {
+          lead.fontes.push(fonte);
+          alterados.add(lead);
+        }
+        if (telefone) {
+          if (!lead.telefoneChave) {
+            lead.telefoneChave = telefone;
+            alterados.add(lead);
+          }
+          indexarTelefone(telefone, lead);
+        }
+        // Avaliação nova vale sobre a antiga.
+        const avaliacoes = inteiroOuNull(bruto.avaliacoes);
+        const nota = notaOuNull(bruto.nota);
+        if (avaliacoes !== null && (lead.avaliacoes !== avaliacoes || lead.nota !== nota)) {
+          Object.assign(lead, { avaliacoes, nota });
+          alterados.add(lead);
+        }
+      });
+
+      // Os leads antes da captura: se a captura falhar depois, gravar de novo só repete a junção.
+      // ponytail: o upsert grava a linha inteira lida acima; uma mudança de outro PC no meio
+      // dessa ida e volta se perderia. Passar os leads já existentes por atualizarLead se acontecer.
+      await banco.salvarLeads([...alterados].map(semDerivados));
+      const resumo = { fonte, consulta: texto(capture.consulta) ?? 'Captura', capturadoEm, novos, repetidos };
+      while (!(await banco.inserirCaptura({ id: capturaId, ...resumo }))) {
+        // Outro computador gravou o mesmo id entre a leitura e agora.
+        if (id !== undefined) throw fail(409, 'Esta captura já foi gravada.');
+        quando++;
+        capturaId = idNovo();
+      }
+      return capturaId;
+    });
   }
 
   // Lead digitado à mão: vira uma captura de um lead só (origem Manual), igual às demais.
@@ -268,14 +278,17 @@ function createStore(dataDir, { precos }) {
       throw fail(409, 'Já existe um lead com esse telefone ou esse link do Maps.');
     }
     const capturaId = await saveCapture({ consulta: 'Lead manual', leads: [bruto] });
-    return getLead(identidade(bruto, capturaId, 0));
+    const chave = identidade(bruto, capturaId, 0);
+    const lead = (await listLeads()).leads.find((item) => item.identidades.includes(chave));
+    if (!lead) throw fail(404, 'Lead não encontrado.');
+    return lead;
   }
 
   return {
     criarLead,
     async listCaptures() {
-      const { captures, warnings } = await juntar();
-      return { captures, warnings };
+      await fila;
+      return { captures: await banco.listarCapturas(), warnings: [] };
     },
     saveCapture, listLeads, getLead, setStatus, patchLead, update, excluir,
   };
