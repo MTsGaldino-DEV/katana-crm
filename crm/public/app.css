@@ -131,10 +131,10 @@ td.nome b{display:block}
 tr[data-id]{cursor:pointer}
 tr[data-id]:hover{background:#FAFAFB}
 td.aval{white-space:nowrap}
-.kanban{display:grid;grid-auto-flow:column;grid-auto-columns:220px;gap:12px;overflow:auto;max-height:calc(100vh - 300px);min-height:360px;padding-bottom:12px;align-items:start}
-.col{background:#EAEAEC;border-radius:20px;padding:10px;min-height:340px;border:1px solid transparent}
+.kanban{display:grid;grid-auto-flow:column;grid-auto-columns:220px;gap:12px;overflow:auto;max-height:calc(100vh - 300px);min-height:360px;padding-bottom:12px;align-items:stretch}
+.col{background:#EAEAEC;border-radius:20px;padding:0 10px 10px;min-height:340px;border:1px solid transparent}
 .col.sobre{border-color:var(--laranja)}
-.col header{display:flex;justify-content:space-between;background:var(--lateral);color:#fff;border-radius:14px;padding:9px 12px;font-weight:700;font-size:13px}
+.col header{position:sticky;top:0;z-index:2;margin-top:10px;display:flex;justify-content:space-between;background:var(--lateral);color:#fff;border-radius:14px;padding:9px 12px;font-weight:700;font-size:13px}
 .col.venda header{background:var(--lateral-2)}
 .col.fim header{background:var(--suave)}
 .lead{display:block;width:100%;text-align:left;background:var(--cartao);border:1px solid var(--linha);border-radius:16px;padding:12px;margin-top:10px}
