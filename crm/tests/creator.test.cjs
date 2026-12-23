@@ -72,6 +72,10 @@ test('argumentos não liberam rede, MCP, leitura solta nem comandos abertos', ()
   assert.ok(liberadas.some((r) => /^Edit\(.*app\/mk\//.test(r)));
   assert.ok(liberadas.includes('Bash(npx next build)'));
   assert.ok(args.includes('--disallowedTools'));
+  const inicioNegadas = args.indexOf('--disallowedTools') + 1;
+  const negadas = args.slice(inicioNegadas, args.findIndex((a, i) => i >= inicioNegadas && a.startsWith('--')));
+  // O .env da raiz e o de crm/ (onde pode estar a chave do Supabase), e qualquer outro .env em subpasta.
+  for (const regra of ['Read(/.env*)', 'Read(/crm/.env*)', 'Read(**/.env*)', 'Read(/crm/data/**)']) assert.ok(negadas.includes(regra), regra);
   assert.match(args[args.indexOf('--settings') + 1], /disableAllHooks/);
   assert.throws(() => argumentos('../x', 'p'), /slug/i);
 });
@@ -104,7 +108,8 @@ test('arquivo alterado fora das pastas reprova e arquiva', async (t) => {
   for (const mexer of [
     (raiz) => fs.writeFile(path.join(raiz, 'package.json'), '{"name":"invadido"}\n'),
     (raiz) => gravar(path.join(raiz, 'lib/extra.ts'), 'export {}\n'),
-    (raiz) => fs.writeFile(path.join(raiz, 'crm/data/config.json'), '{"whatsapp":"outro"}\n'), // ignorado pelo git, mas é do dono
+    (raiz) => gravar(path.join(raiz, 'crm/.env'), 'SUPABASE_SECRET_KEY=x\n'), // ignorado pelo git, mas é do dono
+    (raiz) => gravar(path.join(raiz, 'crm/.env.local'), 'X=1\n'),
     (raiz) => gravar(path.join(raiz, '.env.local'), 'X=1\n'),
   ]) {
     const c = await cenario(t, { escreve: async (raiz) => { await gravar(path.join(raiz, 'app/mk/page.tsx'), PAGINA_BOA); await mexer(raiz); } });

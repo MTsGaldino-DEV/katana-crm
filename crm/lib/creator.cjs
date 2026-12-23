@@ -42,7 +42,8 @@ function argumentos(slug, pedido) {
     '--permission-mode', 'dontAsk',
     '--tools', 'Read,Edit,Write,Glob,Grep,Bash,Skill',
     '--allowedTools', ...liberadas,
-    '--disallowedTools', 'Read(/.env*)', 'Read(/crm/data/**)',
+    // A chave do Supabase pode estar no .env da raiz ou em crm/.env: nenhum .env é lido, em pasta nenhuma.
+    '--disallowedTools', 'Read(/.env*)', 'Read(/crm/.env*)', 'Read(**/.env*)', 'Read(/crm/data/**)',
     '--add-dir', skill,
     '--strict-mcp-config',
     '--settings', '{"disableAllHooks":true}',
@@ -114,10 +115,10 @@ function createCreator({ raiz, store, instagram, executar = executarClaude, site
       if (/^[RC]/.test(partes[i])) caminhos.push(partes[++i]);
     }
     const permitido = (c) => [`app/${slug}/`, `public/${slug}/`].some((p) => c.startsWith(p));
-    // O git ignora o que é do dono (configuração, .env) e o que o build executa (node_modules): entram na comparação também.
-    // crm/data/fila.json muda durante a criação, por isso só o config.json.
-    const raizes = await fs.readdir(raiz).catch(() => []);
-    const vigiados = ['crm/data/config.json', 'node_modules/.package-lock.json', ...raizes.filter((n) => n.startsWith('.env'))];
+    // O git ignora o que é do dono (os .env da raiz e de crm/) e o que o build executa (node_modules): entram na comparação também.
+    // A configuração está no banco (crm/data/ só guarda a fila, que muda durante a criação).
+    const envs = async (sub) => (await fs.readdir(pasta(sub)).catch(() => [])).filter((n) => n.startsWith('.env')).map((n) => path.posix.join(sub, n));
+    const vigiados = ['node_modules/.package-lock.json', ...await envs('.'), ...await envs('crm')];
     const foto = new Map();
     for (const caminho of [...caminhos.filter((c) => !permitido(c)), ...vigiados]) {
       const conteudo = await fs.readFile(pasta(caminho)).catch(() => null);

@@ -217,8 +217,7 @@ async function principal(argv) {
   await conferirPasta(dir); // antes de ler o .env ou falar com o banco
   // Só aqui o .env é lido e o cliente do Supabase é criado.
   const { carregarEnv, criarSupabase } = require('../lib/env.cjs');
-  carregarEnv();
-  const banco = criarBanco(criarSupabase());
+  const banco = criarBanco(criarSupabase(carregarEnv())); // o Supabase fica fora de process.env (ver lib/env.cjs)
   const r = await importar({ dataDir: dir, banco, dryRun });
   console.log(dryRun ? 'Simulação (--dry-run): nada foi gravado. O que seria feito:' : 'Importação concluída:');
   console.log(`  Capturas ${dryRun ? 'a importar' : 'importadas'}: ${r.capturas} (já no banco, puladas: ${r.capturasPuladas})`);
