@@ -119,7 +119,7 @@ function createStore(banco, { precos }) {
     return feito;
   }
 
-  // ponytail: lê a tabela inteira a cada chamada; buscar só o lead pedido se a lista ficar lenta.
+  // A lista lê a tabela inteira; operações de um lead só leem aquele lead (banco.lerLead).
   const lerLeads = async () => (await banco.listarLeads()).sort(porCaptura);
 
   async function listLeads() {
@@ -128,9 +128,10 @@ function createStore(banco, { precos }) {
   }
 
   async function getLead(id) {
-    const lead = (await listLeads()).leads.find((item) => item.id === id);
-    if (!lead) throw fail(404, 'Lead não encontrado.');
-    return lead;
+    await fila;
+    const lead = await banco.lerLead(id);
+    if (!lead || lead.excluido) throw fail(404, 'Lead não encontrado.');
+    return montar(lead);
   }
 
   // Lê o lead, aplica `mudar` e só grava se ninguém mudou o lead desde a leitura. Se outro
@@ -138,7 +139,7 @@ function createStore(banco, { precos }) {
   function update(id, mudar) {
     return enfileirar(async () => {
       for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
-        const gravado = (await banco.listarLeads()).find((item) => item.id === id);
+        const gravado = await banco.lerLead(id);
         if (!gravado) throw fail(404, 'Lead não encontrado.');
         const antes = semDerivados(gravado);
         const lead = structuredClone(antes);
@@ -203,7 +204,7 @@ function createStore(banco, { precos }) {
     let lead = lido; // já com a junção aplicada na memória
     for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
       if (await banco.atualizarLead(semDerivados(lead), lead.atualizadoEm)) return;
-      lead = (await banco.listarLeads()).find((item) => item.id === lido.id);
+      lead = await banco.lerLead(lido.id);
       if (!lead) return; // apagado por fora do CRM: nada onde juntar
       if (!juntarNoLead(lead, passos, fonte)) return; // o outro computador já gravou tudo isto
     }

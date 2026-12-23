@@ -208,3 +208,25 @@ test('o leitor da migration funciona também com quebras de linha CRLF', () => {
     assert.ok(colunasDaMigration(tabela, crlf).todas.length >= 3);
   }
 });
+
+// --- leitura de um lead só e páginas menores que o pedido ----------------------------------
+test('lerLead traz só o lead pedido, null se não existe, e erro de rede é 502', async () => {
+  const supabase = supabaseFalso();
+  const banco = criarBanco(supabase);
+  await banco.salvarLeads([leadCompleto({ naoAchado: ['a'] }), leadCompleto({ id: 'L2', nome: 'Outro' })]);
+  const [primeiro] = await banco.listarLeads();
+  assert.deepEqual(await banco.lerLead('L1'), primeiro);
+  assert.equal((await banco.lerLead('L2')).nome, 'Outro');
+  assert.equal(await banco.lerLead('nao-existe'), null);
+  const offline = criarBanco(supabaseFalso({ falhar: () => new Error('fetch failed') }));
+  await assert.rejects(offline.lerLead('L1'), (erro) => erro.status === 502 && /fetch failed/.test(erro.message));
+});
+
+test('listarLeads e listarCapturas não perdem linhas se o projeto devolve páginas menores que 1000', async () => {
+  const supabase = supabaseFalso({ limite: 2 }); // max_rows do projeto abaixo do tamanho de página pedido
+  const banco = criarBanco(supabase);
+  await banco.salvarLeads(Array.from({ length: 5 }, (_, i) => leadCompleto({ id: `L${i}` })));
+  for (let i = 0; i < 3; i++) await banco.inserirCaptura({ id: `c${i}`, fonte: 'maps', capturadoEm: `2026-12-2${i}T10:00:00.000Z` });
+  assert.deepEqual((await banco.listarLeads()).map((l) => l.id), ['L0', 'L1', 'L2', 'L3', 'L4']);
+  assert.deepEqual((await banco.listarCapturas()).map((c) => c.id), ['c2', 'c1', 'c0']);
+});

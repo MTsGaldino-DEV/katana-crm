@@ -92,6 +92,7 @@ async function bancoSimulado(banco) {
   const carimbo = () => new Date(++relogio).toISOString();
   return {
     async listarLeads() { return [...leads.values()].map((lead) => structuredClone(lead)); },
+    async lerLead(id) { return leads.has(id) ? structuredClone(leads.get(id)) : null; },
     async salvarLeads(novos) {
       for (const lead of novos) leads.set(lead.id, { ...structuredClone(lead), atualizadoEm: carimbo() });
     },

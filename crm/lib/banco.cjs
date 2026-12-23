@@ -35,7 +35,7 @@ const COLUNAS_CAPTURAS = PARES_CAPTURAS.map(([, coluna]) => coluna);
 const COLUNAS_CONFIG = ['id', 'dados', 'atualizado_em'];
 
 const PROPRIEDADES_LEADS = new Set(PARES_LEADS.map(([propriedade]) => propriedade));
-const TAMANHO_PAGINA = 1000; // max_rows padrão do Supabase: cada consulta devolve no máximo isto.
+const TAMANHO_PAGINA = 1000; // max_rows padrão do Supabase; o projeto pode devolver menos por página.
 
 // Data como ISO com Z. O Postgres guarda microssegundos e devolve "+00:00" (sem zeros à direita):
 // por texto, "+00:00" vira "Z" e a fração é completada até ms, sem passar por Date, para não
@@ -104,18 +104,26 @@ function carimbo(anterior) {
 function criarBanco(supabase) {
   async function lerTudo(tabela, ordenar) {
     const linhas = [];
-    for (let de = 0; ; de += TAMANHO_PAGINA) {
+    // Avança pelo que veio, não pelo que pediu: com max_rows menor que a página, nada se perde.
+    for (let de = 0; ; ) {
       let consulta = supabase.from(tabela).select('*');
       for (const [coluna, ascendente] of ordenar) consulta = consulta.order(coluna, { ascending: ascendente });
       const pagina = await resultado(consulta.range(de, de + TAMANHO_PAGINA - 1));
+      if (!pagina.length) return linhas;
       linhas.push(...pagina);
-      if (pagina.length < TAMANHO_PAGINA) return linhas;
+      de += pagina.length;
     }
   }
 
   return {
     async listarLeads() {
       return (await lerTudo('crm_leads', [['id', true]])).map(linhaParaLead);
+    },
+
+    // Um lead só (excluído também); null se não existe.
+    async lerLead(id) {
+      const linha = await resultado(supabase.from('crm_leads').select('*').eq('id', id).maybeSingle());
+      return linha ? linhaParaLead(linha) : null;
     },
 
     async salvarLeads(leads) {

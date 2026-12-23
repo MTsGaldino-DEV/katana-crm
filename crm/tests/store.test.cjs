@@ -386,3 +386,41 @@ test('captura com conflito que não resolve vira 409 e não grava a captura', as
   assert.equal(supabase.tabelas.crm_capturas.length, 1);
   assert.deepEqual(supabase.tabelas.crm_leads[0].fontes, ['maps']);
 });
+
+test('getLead, update e a junção da captura não leem a tabela inteira', async () => {
+  const { banco, store: outro } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Barbearia do Zé', 'aa'), doMaps('Dois', 'bb', { telefone: null })]);
+  const { leads } = await outro.listLeads();
+  const { id } = leads.find((l) => l.nome === 'Barbearia do Zé'), { id: idDois } = leads.find((l) => l.nome === 'Dois');
+  await outro.excluir(idDois);
+  const chamadas = { listarLeads: 0, lerLead: 0 };
+  let tentativas = 0;
+  let interferir = (leadId) => outro.patchLead(leadId, { notas: 'do outro PC', revisao: null });
+  const contado = {
+    ...banco,
+    async listarLeads() { chamadas.listarLeads++; return banco.listarLeads(); },
+    async lerLead(...args) { chamadas.lerLead++; return banco.lerLead(...args); },
+    async atualizarLead(lead, versao) {
+      if (++tentativas === 1) await interferir(lead.id); // o outro PC grava antes: força uma releitura
+      return banco.atualizarLead(lead, versao);
+    },
+  };
+  const store = createStore(contado, { precos });
+
+  assert.equal((await store.getLead(id)).nome, 'Barbearia do Zé');
+  await assert.rejects(store.getLead(idDois), { status: 404 }); // excluído
+  await assert.rejects(store.getLead('f'.repeat(64)), { status: 404 });
+  await store.setStatus(id, 'criar'); // a 1ª tentativa dá conflito: relê só o lead
+  await store.patchLead(id, { dados: { site: 'https://ze.example' } });
+  await assert.rejects(store.update('f'.repeat(64), () => {}), { status: 404 });
+  assert.equal(chamadas.listarLeads, 0);
+  assert.ok(chamadas.lerLead >= 6, `lerLead: ${chamadas.lerLead}`);
+
+  tentativas = 0;
+  interferir = (leadId) => outro.patchLead(leadId, { dados: { endereco: 'Rua B, 2' } });
+  await store.saveCapture(doOsm({ avaliacoes: 10, nota: 4.5 })); // junção com conflito: relê só o lead
+  assert.equal(chamadas.listarLeads, 1, 'só a leitura inicial da captura');
+  const lead = await store.getLead(id);
+  assert.deepEqual([lead.status, lead.notas, lead.avaliacoes, lead.site, lead.endereco], ['criar', 'do outro PC', 10, 'https://ze.example', 'Rua B, 2']);
+  assert.deepEqual(lead.fontes, ['maps', 'osm']);
+});
