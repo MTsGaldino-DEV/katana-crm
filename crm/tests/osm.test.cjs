@@ -128,6 +128,33 @@ test('análise grava o resultado no lead, só preenche o que falta e trata o ret
   assert.equal(lead.status, 'avaliar');
 });
 
+test('análise não troca o Instagram nem o telefone que outro PC preencheu enquanto analisava', async (t) => {
+  let liberar, analisando = false;
+  const portao = new Promise((resolve) => { liberar = resolve; });
+  const osm = createOsm({
+    run: async (entrada) => {
+      if (entrada.acao === 'buscar') return { leads: [doOsm({ site: 'https://barbeariadoze.com.br', telefone: null })] };
+      analisando = true;
+      await portao;
+      return { instagram: 'https://instagram.com/da.analise', telefone: '(33) 3221-0000', resumo: 'ok', observacoes: [] };
+    },
+  });
+  const { json, enviar, esperarJob } = await abrir(t, osm);
+  await enviar('POST', '/api/capturas', { fonte: 'osm', segmento: 'Barbearias', cidade: 'GV', limite: 5 });
+  await esperarJob();
+  const [antes] = (await json('/api/leads')).corpo.leads;
+  assert.ok(!antes.telefone && !antes.instagram);
+  const analise = enviar('POST', `/api/leads/${antes.id}/analisar`, {});
+  for (let i = 0; i < 200 && !analisando; i++) await new Promise((ok) => setTimeout(ok, 10));
+  assert.ok(analisando);
+  await enviar('PATCH', `/api/leads/${antes.id}`, { dados: { instagram: 'https://www.instagram.com/do.outro.pc/', telefone: '(33) 98888-7777' } });
+  liberar();
+  const { lead } = (await analise).corpo;
+  assert.equal(lead.instagram, 'https://www.instagram.com/do.outro.pc/');
+  assert.equal(lead.telefone, '(33) 98888-7777');
+  assert.equal(lead.analise.resumo, 'ok');
+});
+
 test('análise sem a ponte configurada é recusada', async (t) => {
   const { json, enviar } = await abrir(t, undefined);
   assert.equal((await enviar('POST', `/api/leads/${'a'.repeat(64)}/analisar`, {})).status, 400);

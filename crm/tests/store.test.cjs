@@ -424,3 +424,17 @@ test('getLead, update e a junção da captura não leem a tabela inteira', async
   assert.deepEqual([lead.status, lead.notas, lead.avaliacoes, lead.site, lead.endereco], ['criar', 'do outro PC', 10, 'https://ze.example', 'Rua B, 2']);
   assert.deepEqual(lead.fontes, ['maps', 'osm']);
 });
+
+test('setStatus com `se` só muda se o status atual ainda for o esperado', async () => {
+  const { banco, supabase, store } = await novaLoja();
+  await gravarMaps(banco, 'google-maps-1', [doMaps('Um', 'aa')]);
+  const [{ id }] = (await store.listLeads()).leads;
+  await store.setStatus(id, 'apresentado');
+  const antes = structuredClone(supabase.tabelas.crm_leads[0]);
+  const lead = await store.setStatus(id, 'abordado', { se: 'enviar' }); // outro PC já andou com o lead
+  assert.equal(lead.status, 'apresentado');
+  assert.deepEqual(supabase.tabelas.crm_leads[0], antes, 'nada gravado, nem histórico');
+  const andou = await store.setStatus(id, 'preco', { se: 'apresentado' });
+  assert.equal(andou.status, 'preco');
+  assert.deepEqual(andou.historico.map((h) => h.para), ['apresentado', 'preco']);
+});

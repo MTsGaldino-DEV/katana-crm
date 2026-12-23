@@ -159,13 +159,16 @@ function createStore(banco, { precos }) {
   const anotar = (registro, tipo, descricao, extra) =>
     registro.historico.push({ em: new Date().toISOString(), tipo, texto: descricao, ...extra });
 
-  async function setStatus(id, status, { motivo, sistema = false } = {}) {
+  // `se`: só muda se o status gravado ainda for este (decisão tomada sobre uma leitura antiga, p.ex.
+  // depois de minutos de publicação: o outro computador pode ter mudado o lead nesse meio).
+  async function setStatus(id, status, { motivo, sistema = false, se } = {}) {
     if (!STATUSES.some((item) => item.id === status)) throw fail(400, 'Status inválido.');
     if (status === 'criando' && !sistema) throw fail(400, 'O status Criando é marcado pelo sistema.');
     if (status === 'perdido' && !MOTIVOS.includes(motivo)) throw fail(400, 'Informe o motivo da perda.');
     const motivoPerda = status === 'perdido' ? motivo : null;
     const valores = status === 'cliente' ? await precos() : null;
     return update(id, (registro) => {
+      if (se !== undefined && registro.status !== se) return;
       if (registro.status === status && registro.motivoPerda === motivoPerda) return;
       anotar(registro, 'status', `Status alterado de ${rotulo(registro.status)} para ${rotulo(status)}.`, { de: registro.status, para: status });
       registro.status = status;
@@ -323,4 +326,4 @@ function createStore(banco, { precos }) {
   };
 }
 
-module.exports = { createStore };
+module.exports = { createStore, instagramDe };

@@ -9,7 +9,7 @@ const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const { conferirLead } = require('./lib/conferencia.cjs');
 const { perfilGoogleDir, contasGoogle, atualizarContasGoogle } = require('./lib/google.cjs');
-const { createStore } = require('./lib/store.cjs');
+const { createStore, instagramDe } = require('./lib/store.cjs');
 const { createConfig } = require('./lib/config.cjs');
 const { carregarEnv, credenciais, criarSupabase } = require('./lib/env.cjs');
 const { criarBanco } = require('./lib/banco.cjs');
@@ -121,8 +121,9 @@ function createServer({
     const instagram = link(r.instagram), telefone = texto(r.telefone, 40);
     return store.update(id, (registro) => {
       registro.analise = analise;
-      if (!lead.instagram && instagram) registro.instagram = instagram; // só preenche o que falta
-      if (!lead.telefone && telefone) registro.telefone = telefone;
+      // Só preenche o que falta no que está gravado agora (outro PC pode ter preenchido durante a análise).
+      if (!(registro.instagram || instagramDe(registro.site)) && instagram) registro.instagram = instagram;
+      if (!registro.telefone && telefone) registro.telefone = telefone;
       registro.historico.push({ em: analise.analisadoEm, tipo: 'analise', texto: 'Site analisado.' });
     });
   }
@@ -133,7 +134,8 @@ function createServer({
     const resultado = await conferencia(lead);
     return store.update(id, (registro) => {
       registro.conferencia = resultado;
-      if (!lead.instagram && resultado.instagram?.estado === 'achado_no_site') registro.instagram = resultado.instagram.url;
+      const temInstagram = registro.instagram || instagramDe(registro.site); // o gravado agora, não o lido antes
+      if (!temInstagram && resultado.instagram?.estado === 'achado_no_site') registro.instagram = resultado.instagram.url;
       registro.historico.push({ em: resultado.conferidoEm, tipo: 'conferencia', texto: 'Lead conferido.' });
     });
   }
@@ -300,8 +302,13 @@ function createServer({
     await ops.podar(raiz, slugs, SAIDA_DEPLOY);
     await ops.publicar(raiz, projeto, SAIDA_DEPLOY);
     if (!novo) return;
-    await store.update(novo.id, (registro) => { registro.publicUrl = `${endereco}/${novo.slug}`; registro.previaCriada = hoje; });
-    if (novo.status === 'revisar') await store.setStatus(novo.id, 'enviar', { sistema: true });
+    // A publicação levou minutos: se a página foi descartada ou trocada (outro PC), nada aqui vale mais.
+    let mesmaPagina = false;
+    await store.update(novo.id, (registro) => {
+      mesmaPagina = registro.slug === novo.slug;
+      if (mesmaPagina) Object.assign(registro, { publicUrl: `${endereco}/${novo.slug}`, previaCriada: hoje });
+    });
+    if (mesmaPagina && novo.status === 'revisar') await store.setStatus(novo.id, 'enviar', { sistema: true, se: 'revisar' });
   }
 
   async function publicarLead(id) {
@@ -360,7 +367,7 @@ function createServer({
       if (vez.tipo.startsWith('follow')) registro.followups = [...registro.followups, Number(vez.tipo.slice(6))];
     });
     const proximo = { enviar: 'abordado', abordado: 'apresentado' }[lead.status];
-    if (proximo) await store.setStatus(id, proximo);
+    if (proximo) await store.setStatus(id, proximo, { se: lead.status }); // se outro PC já andou com o lead, não volta
   }
 
   // Envia a mensagem da vez pelo WhatsApp conectado e anota como o "Enviei" do dono.
@@ -610,6 +617,8 @@ function createServer({
       if (res.writableEnded) return;
       const status = erro.status || (erro instanceof URIError ? 400 : 500);
       if (status === 500) console.error(erro);
+      // Banco fora do ar: uma linha por pedido, para o dono ver no console sem a pilha inteira.
+      else if (status === 502) console.error(`502 ${req.method} ${req.url?.split('?')[0]}: ${String(erro.message).replace(/\s+/g, ' ')}`);
       enviar(status, { error: status === 500 ? 'Não foi possível concluir a operação. Tente novamente.' : erro.message });
     }
   });

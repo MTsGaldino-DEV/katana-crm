@@ -283,7 +283,7 @@ test('integrações: estado do Instagram e conexão em segundo plano', async (t)
 
 // Publicação: criador falso que entrega a página pronta e `publicacao` que só anota o que o servidor pede.
 const CONFIG_HOSPEDAGEM = { instagram: '@meuarroba', projetoPages: 'previas-barbearia', enderecoPublicado: 'https://previas.pages.dev/' };
-async function abrirPublicacao(t, { falhaNoEnvio = false, problemas = {}, whatsapp } = {}) {
+async function abrirPublicacao(t, { falhaNoEnvio = false, problemas = {}, whatsapp, aoPublicar } = {}) {
   const raiz = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-pub-'));
   t.after(() => fs.rm(raiz, { recursive: true, force: true }));
   await fs.mkdir(path.join(raiz, 'out'));
@@ -302,7 +302,8 @@ async function abrirPublicacao(t, { falhaNoEnvio = false, problemas = {}, whatsa
     renovar: anota('renovar'),
     conferirFonte: async (...a) => { await anota('conferirFonte')(...a); return problemas.conferirFonte ?? []; },
     conferirSaida: async (...a) => { await anota('conferirSaida')(...a); return problemas.conferirSaida ?? []; },
-    compilar: anota('compilar'), podar: anota('podar'), publicar: anota('publicar', { falha: falhaNoEnvio }),
+    compilar: anota('compilar'), podar: anota('podar'),
+    publicar: async (...a) => { await anota('publicar', { falha: falhaNoEnvio })(...a); await aoPublicar?.(loja); }, // aoPublicar: o outro PC mexe no meio
   };
   const app = await abrir(t, { criador, publicacao, raiz, whatsapp });
   const id = await leadAprovado(app.json, app.enviar);
@@ -379,6 +380,37 @@ test('republicar tira do ar quem saiu da lista e não renova ninguém', async (t
   assert.equal((await json('/api/republicar')).corpo.estado, 'pronto');
 });
 
+// Dois PCs: a publicação leva minutos; o que o outro PC fez nesse meio vale sobre a leitura antiga.
+test('página descartada em outro PC durante a publicação não ganha endereço nem vai a Enviar prospecção', async (t) => {
+  let mexer;
+  const { json, enviar, id, esperar } = await abrirPublicacao(t, { aoPublicar: (loja) => mexer?.(loja) });
+  await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+  mexer = async (loja) => {
+    await loja.update(id, (r) => { r.slug = null; r.publicUrl = null; });
+    await loja.setStatus(id, 'criar', { sistema: true });
+  };
+  await enviar('POST', `/api/leads/${id}/publicar`, {});
+  assert.equal((await esperar()).estado, 'pronto');
+  const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+  assert.equal(lead.status, 'criar');
+  assert.equal(lead.slug, null);
+  assert.ok(!lead.publicUrl);
+  assert.ok(!lead.previaCriada);
+});
+
+test('lead que mudou de status em outro PC durante a publicação não volta a Enviar prospecção', async (t) => {
+  let mexer;
+  const { json, enviar, id, esperar } = await abrirPublicacao(t, { aoPublicar: (loja) => mexer?.(loja) });
+  await enviar('PUT', '/api/config', CONFIG_HOSPEDAGEM);
+  mexer = (loja) => loja.setStatus(id, 'cancelado');
+  await enviar('POST', `/api/leads/${id}/publicar`, {});
+  assert.equal((await esperar()).estado, 'pronto');
+  const lead = (await json(`/api/leads/${id}`)).corpo.lead;
+  assert.equal(lead.status, 'cancelado');
+  assert.equal(lead.publicUrl, 'https://previas.pages.dev/mk'); // a mesma página foi ao ar
+  assert.deepEqual(lead.historico.filter((h) => h.tipo === 'status').map((h) => h.para), ['criar', 'criando', 'revisar', 'cancelado']);
+});
+
 // Envio e acompanhamento: lead já publicado (Enviar prospecção) com as mensagens padrão.
 async function abrirEnvio(t, whatsapp) {
   const app = await abrirPublicacao(t, { whatsapp });
@@ -429,7 +461,7 @@ test('Enviei registra canal e data e muda o status', async (t) => {
 });
 
 // WhatsApp conectado: o envio e a leitura das respostas passam pelo objeto injetado (nenhum Baileys nos testes).
-function falsoWhatsapp({ conectado = true, erroNoEnvio = null } = {}) {
+function falsoWhatsapp({ conectado = true, erroNoEnvio = null, aoEnviar } = {}) {
   const enviados = [], chamadas = [];
   let ouvinte;
   return {
@@ -438,7 +470,7 @@ function falsoWhatsapp({ conectado = true, erroNoEnvio = null } = {}) {
     async desconectar() { chamadas.push('desconectar'); }, async retomar() {},
     aoReceber: (f) => { ouvinte = f; },
     conectar() { chamadas.push('conectar'); },
-    async enviar(telefone, texto) { if (erroNoEnvio) throw erroNoEnvio; enviados.push([telefone, texto]); },
+    async enviar(telefone, texto) { if (erroNoEnvio) throw erroNoEnvio; enviados.push([telefone, texto]); await aoEnviar?.(); },
   };
 }
 
@@ -456,6 +488,18 @@ test('enviar pelo WhatsApp conectado manda, anota e anda com o status', async (t
   const atual = await lead();
   assert.equal(atual.status, 'abordado');
   assert.equal(atual.historico.findLast((h) => h.tipo === 'envio').canal, 'whatsapp');
+});
+
+test('envio quando outro PC já andou com o lead não faz o status voltar', async (t) => {
+  let mexer;
+  const zap = falsoWhatsapp({ aoEnviar: () => mexer?.() });
+  const { lead, enviar, id, loja } = await abrirEnvio(t, zap);
+  mexer = () => loja().setStatus(id, 'apresentado'); // o outro PC mandou abertura e apresentação enquanto este enviava
+  assert.equal((await enviar('POST', `/api/leads/${id}/enviar-whatsapp`, { tipo: 'abertura' })).status, 200);
+  const atual = await lead();
+  assert.equal(atual.status, 'apresentado');
+  assert.equal(atual.historico.findLast((h) => h.tipo === 'envio').mensagem, 'Opa, MK Barbearia! Tudo bem?'); // o envio fica anotado
+  assert.ok(!atual.historico.some((h) => h.para === 'abordado'));
 });
 
 test('falha no envio pelo WhatsApp não anota nem muda o status', async (t) => {
@@ -641,6 +685,22 @@ test('conferir um lead grava o resultado, preenche o Instagram vazio e não troc
   assert.equal(chamadas.length, 2);
 });
 
+test('conferir não troca o Instagram que outro PC preencheu enquanto conferia', async (t) => {
+  let liberar;
+  const portao = new Promise((resolve) => { liberar = resolve; });
+  const { chamadas, conferencia } = conferenciaFalsa({ portao });
+  const { json, enviar } = await abrir(t, { conferencia });
+  const [{ id }] = (await json('/api/leads')).corpo.leads;
+  const conferindo = enviar('POST', `/api/leads/${id}/conferir`, {});
+  for (let i = 0; i < 200 && !chamadas.length; i++) await new Promise((ok) => setTimeout(ok, 10));
+  assert.equal(chamadas.length, 1); // a conferência já leu o lead (sem Instagram) e está no site
+  await enviar('PATCH', `/api/leads/${id}`, { dados: { instagram: 'https://www.instagram.com/do.outro.pc/' } });
+  liberar();
+  const { corpo } = await conferindo;
+  assert.equal(corpo.lead.instagram, 'https://www.instagram.com/do.outro.pc/');
+  assert.equal(corpo.lead.conferencia.instagram.estado, 'achado_no_site');
+});
+
 test('conferir todos confere só quem ainda não foi conferido e recusa uma segunda rodada em andamento', async (t) => {
   let liberar;
   const portao = new Promise((resolve) => { liberar = resolve; });
@@ -718,4 +778,21 @@ test('banco fora do ar vira 502 e o servidor continua de pé', async (t) => {
   assert.match(leads.corpo.error, /banco de dados/);
   assert.equal((await json('/api/config')).status, 200);
   assert.equal((await json('/api/leads')).status, 502); // continua respondendo
+});
+
+test('erro 502 do banco fica registrado no console em uma linha', async (t) => {
+  const { json } = await abrir(t, {
+    semente: false,
+    supabase: supabaseFalso({ falhar: (tabela, op) => (op === 'select' && tabela === 'crm_leads' ? new Error('fetch failed') : null) }),
+  });
+  const linhas = [];
+  t.mock.method(console, 'error', (...args) => linhas.push(args));
+  assert.equal((await json('/api/leads')).status, 502);
+  t.mock.restoreAll();
+  const do502 = linhas.filter((args) => args.some((a) => /fetch failed/.test(String(a))));
+  assert.equal(do502.length, 1);
+  assert.equal(do502[0].length, 1);
+  assert.equal(typeof do502[0][0], 'string');
+  assert.ok(!do502[0][0].includes('\n'), 'uma linha só');
+  assert.match(do502[0][0], /502.*GET \/api\/leads.*banco de dados: fetch failed/);
 });
