@@ -65,3 +65,29 @@ aparecem no outro. Matheus sempre usa o CRM com internet. Com os dados num banco
 
 Nomes exatos das colunas, índices, formato do cliente simulado e a ordem das
 tarefas.
+
+## Implementação (notas de 22/12/2026)
+
+O desenho acima foi seguido. O que a implementação acrescentou:
+
+- **`0002_privilegios.sql`:** `GRANT select, insert, update, delete` nas três
+  tabelas só para o papel `service_role`. Projetos novos do Supabase não dão essa
+  permissão automaticamente a tabelas criadas por SQL; sem ela a chave secreta
+  falha com 42501. `anon` e `authenticated` não ganham nada. Verificado: a chave
+  publicável é negada com 42501.
+- **Colunas de apoio em `crm_leads`:** `identidades` e `fontes` (arrays),
+  `telefone_chave` (índice para a junção por telefone) e `extras` (jsonb, campos
+  do registro sem coluna própria). `telefoneTipo` e `whatsappLink` são derivados
+  e não são gravados.
+- **`saveCapture`:** a junção acontece na gravação. Leads já existentes são
+  gravados com compare-and-swap (`atualizarLead` com o `atualizado_em` lido), só
+  quando a junção mudou algo; em conflito relê e refaz, até 5 vezes, depois erro
+  409. Leads novos entram num único upsert. A captura como um todo **não é
+  atômica**: um erro no meio pode deixar parte dos leads gravada.
+- **Captura repetida:** `saveCapture` com um id de captura que já existe
+  responde 409 antes de tocar nos leads; a importação consulta as capturas do
+  banco e pula as que já estão lá.
+- **Datas inválidas:** a data de captura de um lead que não for válida é
+  substituída pela data da captura.
+- **Config:** `crm_config` é "última gravação vence" (sem compare-and-swap); muda
+  raramente.

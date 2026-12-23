@@ -15,7 +15,7 @@ git). Mensagem de commit do Matheus é sempre a mesma frase fixa (ver CLAUDE.md 
 
 - **Spec (aprovado):** `docs/superpowers/specs/2026-12-22-crm-supabase-design.md`
 - **Plano (7 tarefas):** `docs/superpowers/plans/2026-12-22-crm-supabase.md`
-- **Branch:** `supabase-sync` (a partir do `master`). Execução por subagentes (skill
+- **Branch:** `supabase-sync` (a partir do `master`; o destino do merge é o `main`). Execução por subagentes (skill
   `superpowers:subagent-driven-development`): um implementador + um revisor por tarefa.
 - **Projeto Supabase:** já criado pelo Matheus. Credenciais no `.env` da **raiz**
   (fora do git): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
@@ -27,54 +27,42 @@ git). Mensagem de commit do Matheus é sempre a mesma frase fixa (ver CLAUDE.md 
 | Tarefa | Estado | Commits |
 |---|---|---|
 | 1 `lib/env.cjs` (+ dependência `@supabase/supabase-js`) | feita e revisada | `5729d29` |
-| 2 `supabase/migrations/0001_crm.sql` | feita e revisada; **falta o Matheus rodar o SQL no painel** | `9aef7a5` |
+| 2 `supabase/migrations/0001_crm.sql` (+ `0002_privilegios.sql`) | feita e revisada; o Matheus rodou 0001 e 0002 no painel (verificado) | `9aef7a5` |
 | 3 `lib/banco.cjs` + cliente falso `tests/fixtures/supabase-falso.cjs` | feita, 1 rodada de correção, revisada | `ba814ef`, `319a944` |
-| 4 `config.cjs` e `store.cjs` sobre o banco | **implementada, NÃO revisada**; falta o Ruling F (abaixo) | `9ca9ec3` + WIP |
-| 5 `server.cjs` e testes HTTP sobre o banco | não iniciada | — |
-| 6 `scripts/importar-supabase.cjs` | não iniciada | — |
-| 7 `.env.example`, importação real, docs | não iniciada | — |
+| 4 `config.cjs` e `store.cjs` sobre o banco | feita e revisada; Ruling F aplicado (DONE) | `9ca9ec3`, `03e42b6` |
+| 5 `server.cjs` e testes HTTP sobre o banco | feita e revisada | `bcdd223`, `eca49c4`, `ba09045` |
+| 6 `scripts/importar-supabase.cjs` | implementada; revisão em andamento | `686c93e` |
+| 7 `.env.example`, importação real, docs | docs feitas (`.env.example`, README, spec, esta memória); **importação real e teste de fumaça pendentes** | — |
 
-### Onde parou (Task 4)
+### Estado atual
 
-O implementador estava aplicando o **Ruling F** quando a conexão caiu. O commit WIP
-seguinte a `9ca9ec3` contém só 3 testes novos em `crm/tests/store.test.cjs` que **falham
-de propósito** (RED); a implementação em `crm/lib/store.cjs` ainda não foi feita.
-
-**Ruling F:** em `saveCapture`, leads **já existentes** devem ser gravados com
-`banco.atualizarLead(lead, versaoLida)` (compare-and-swap), só se a junção mudou algo
-(identidade, fonte, avaliação/nota); em conflito, reler esse lead e refazer a junção (até 5
-vezes, depois erro 409 "Esta ficha mudou em outro computador. Tente de novo."). Leads
-**novos** continuam em um único `salvarLeads`. Motivo: o upsert sobrescrevia status/notas
-mudados pelo outro PC no meio da captura, e a spec proíbe perder status. Testes pedidos:
-(a) outro PC faz `setStatus` entre a leitura e a escrita do `saveCapture` — o lead final
-tem o status novo **e** a identidade/fonte/avaliação mescladas; (b) captura que não muda
-leads existentes não chama `atualizarLead`/`salvarLeads` para eles; (c) 5 conflitos
-seguidos → 409. `novos`/`repetidos` contam cada lead uma vez, mesmo com retentativa.
+Falta: (1) revisão da Task 6; (2) com o Matheus, `node scripts/importar-supabase.cjs --dry-run`
+e depois a importação de verdade (em `crm/`), e o teste de fumaça do CRM (subir, conferir os 8
+leads em Preparar e 2 em Subir na vercel, mudar um status e ver a linha mudar no Supabase);
+(3) revisão final da branch inteira (modelo mais capaz); (4) juntar no `main`.
 
 ### Como retomar em outro computador
 
 1. `git fetch && git switch supabase-sync`; em `crm/`: `npm install`.
-2. Criar o `.env` na raiz com as três variáveis acima (copiar do outro PC; não vem pelo git).
-3. Testes que valem agora (rodar de `crm/`):
-   `node --test tests/store.test.cjs tests/config.test.cjs tests/banco.test.cjs tests/env.test.cjs tests/migration.test.cjs tests/hoje.test.cjs`
-   — os 3 testes novos do Ruling F falham até a implementação. `server.test.cjs` fica
-   vermelho até a Task 5 (esperado: ainda chama `createStore(dataDir)`).
-4. Terminar o Ruling F (resumir um implementador ou fazer direto), revisar a Task 4
-   (modelo mais capaz; é a tarefa de maior risco) e seguir 5 → 6 → 7.
-5. Ao fim: revisão da branch inteira (modelo mais capaz) e só então juntar no `master`.
+2. Criar o `.env` na raiz com as três variáveis acima (copiar do outro PC; não vem pelo
+   git; modelo em `crm/.env.example`).
+3. Testes (de `crm/`): `npm test`. Atenção ao teste instável preexistente (abaixo).
+4. Importar o `crm/data/` deste PC, se houver: ver `crm/README.md`.
 
 ### Rulings e decisões que valem para as próximas tarefas
 
 - **A:** testes comparam as colunas que `banco.cjs` grava com `0001_crm.sql`, nos dois
   sentidos (feito na Task 3).
 - **B:** o store tira `telefoneTipo`/`whatsappLink` (derivados) antes de gravar; nunca em `extras`.
-- **E:** após a Task 4, `server.cjs` e `server.test.cjs` seguem chamando
-  `createStore(dataDir, …)`; a Task 5 troca para `createStore(banco, …)` e a semente dos
-  testes passa a usar `tests/fixtures/semear.cjs` (já criado) em vez de arquivos de captura.
-- **Task 6:** `saveCapture` com id de captura que já existe dá **409** antes de tocar
-  leads; o importador deve consultar `banco.listarCapturas()` e **pular** ids existentes.
+- **E (feito na Task 5):** `server.cjs` e `server.test.cjs` usam `createStore(banco, …)`;
+  a semente dos testes usa `tests/fixtures/semear.cjs`.
+- **Task 6 (implementada):** `saveCapture` com id de captura que já existe dá **409** antes
+  de tocar leads; o importador consulta `banco.listarCapturas()` e **pula** ids existentes.
   Regra de conflito na importação: fica o lead com a última entrada de `historico` mais
-  recente.
+  recente. Registros cujo lead não existe são listados como órfãos e não entram.
+- **Task 7 (docs):** `0002_privilegios.sql` dá GRANT só ao `service_role` (projetos novos não
+  dão sozinhos); a chave publicável é negada com 42501 (verificado). Detalhes no spec
+  (seção Implementação) e em `crm/README.md`.
 - `banco.salvarLeads`/`atualizarLead` **não mutam** o lead recebido; após CAS `false`,
   reler. `salvarLeads` é um upsert só.
 - Config (`crm_config`) é "última gravação vence" (sem CAS): deferido, muda raramente.
@@ -82,9 +70,8 @@ seguidos → 409. `novos`/`repetidos` contam cada lead uma vez, mesmo com retent
 
 ### Pendências do Matheus
 
-- **Rodar `supabase/migrations/0001_crm.sql`** no SQL Editor do Supabase (cria
-  `crm_leads`, `crm_capturas`, `crm_config` com RLS e sem política). Necessário só para a
-  importação real (Task 7).
+- ~~Rodar `0001_crm.sql` e `0002_privilegios.sql` no SQL Editor~~ — **feito** (o Matheus rodou
+  as duas; verificado).
 - **Importar o `crm/data/` de cada PC** (o script da Task 6) — `crm/data/` é local, não
   vai pelo git. Os 8 leads em "Preparar" e 2 em "Subir na vercel" estavam no PC antigo.
 - Credencial do GitHub: o push para `katana-crm` (repositório recriado) deu 403 com o
@@ -101,7 +88,7 @@ seguidos → 409. `novos`/`repetidos` contam cada lead uma vez, mesmo com retent
   espaços (ex. `primary key (id)`) como coluna; `instante()` do falso só entende UTC.
 - Teste instável **preexistente**: `republicar tira do ar quem saiu da lista e não renova
   ninguém` (`crm/tests/server.test.cjs`) falha em ~metade das rodadas; não usa `banco.cjs`.
-  Investigar na Task 5, que reescreve a semente desse arquivo.
+  A Task 5 reescreveu a semente desse arquivo; confirmar na revisão final se ainda falha.
 
 ## Fora do escopo (spec)
 

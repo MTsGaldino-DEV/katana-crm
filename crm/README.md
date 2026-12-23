@@ -1,12 +1,44 @@
-Katana, o CRM de biolink: capta barbearias, acompanha cada uma até virar cliente e guarda tudo no seu computador. Escuta só em `127.0.0.1`.
+Katana, o CRM de biolink: capta barbearias, acompanha cada uma até virar cliente e guarda os leads num banco Supabase, o mesmo em todos os seus computadores. Escuta só em `127.0.0.1`.
 
-## Como iniciar
+## Preparar o banco (uma vez)
 
-Dê dois cliques em `crm\iniciar.cmd` e abra http://127.0.0.1:3200. A janela precisa ficar aberta enquanto você usa o Katana. Para usar outra porta, defina `PORT` antes de iniciar (por exemplo, `set PORT=3300` no prompt e depois `node server.cjs` dentro de `crm`).
+Ordem: **migrations → importar → iniciar**.
+
+1. **Variáveis.** Copie `crm\.env.example` para `.env` na raiz do repositório (ou em `crm\`) e preencha `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` com os valores do painel do Supabase (Project Settings → API Keys). O `.env` nunca vai para o git. A chave secreta fica só no servidor local e nunca é enviada ao navegador; a chave publicável não é usada pelo CRM. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` também valem como nomes alternativos.
+2. **Migrations.** No SQL Editor do Supabase, rode à mão, nesta ordem e uma vez cada (podem ser repetidas sem erro): `supabase\migrations\0001_crm.sql` (tabelas e segurança por linha) e `supabase\migrations\0002_privilegios.sql` (permissão da chave secreta nas tabelas; sem ela toda consulta falha com `permission denied`, código 42501).
+3. **Importar** o `crm\data\` deste computador (veja abaixo).
+4. **Iniciar** o CRM.
+
+## Importar o crm\data\ para o Supabase
+
+Dentro de `crm`:
+
+```powershell
+node scripts/importar-supabase.cjs --dry-run
+node scripts/importar-supabase.cjs
+```
+
+Opções: `--dry-run` simula tudo e não grava nada; `--dir <pasta>` aponta para outra pasta de dados (padrão: `crm\data`). Qualquer outra opção dá erro. Rode primeiro com `--dry-run` e confira as contagens que ele imprime:
+
+- capturas a importar (e quantas já estão no banco, puladas);
+- leads no banco ao final;
+- registros de status a gravar (e quantos foram mantidos do banco);
+- registros sem lead (órfãos), com o id de cada um: não são importados;
+- se a configuração (`config.json`) seria gravada, e avisos de arquivos de captura que não puderam ser lidos.
+
+É seguro rodar de novo: capturas que já estão no banco são puladas, registros iguais não são regravados e a configuração só entra se o banco ainda não tiver uma. Se um lead já tem no banco uma versão mais nova (a última entrada do `historico` é mais recente que a do arquivo), o banco vence e o registro é contado como "mantido do banco". Se um arquivo de status ou de configuração estiver ilegível ou inválido, o script para antes de gravar qualquer coisa.
+
+**Rode em cada computador que tem um `crm\data\` próprio:** a pasta não vai pelo git, então cada PC sobe o que tem.
 
 ## Onde ficam os dados
 
-Em `crm\data\`: capturas, status dos leads e `config.json` (preços, contas e mensagens). A pasta não vai para o git; faça backup dela.
+No Supabase: leads, status, histórico, capturas e configuração (preços, contas e mensagens). Depois da importação, `crm\data\` vira só um backup: o CRM não lê mais `capturas\.crm\stages.json` nem `config.json` como fonte. A pasta não vai para o git; guarde-a até conferir o banco.
+
+Continuam locais, neste computador: `fila.json` (o que ele está rodando), `anexos\`, `maps-bruto\` e as sessões do WhatsApp e do Instagram (`%LOCALAPPDATA%\prospec-crm`).
+
+## Como iniciar
+
+Confira o `.env` e as migrations (acima), dê dois cliques em `crm\iniciar.cmd` e abra http://127.0.0.1:3200. A janela precisa ficar aberta enquanto você usa o Katana. Precisa de internet para falar com o Supabase. Para usar outra porta, defina `PORT` antes de iniciar (por exemplo, `set PORT=3300` no prompt e depois `node server.cjs` dentro de `crm`).
 
 ## Captura pelo Google Maps
 
