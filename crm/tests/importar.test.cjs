@@ -125,7 +125,7 @@ test('--dry-run não grava', async () => {
   assert.equal(supabase.tabelas.crm_capturas.length, 0);
   assert.equal(supabase.tabelas.crm_config.length, 0);
   // O resumo é o mesmo que a importação de verdade daria.
-  assert.deepEqual({ ...resumo, dryRun: undefined }, { capturas: 1, capturasPuladas: 0, leads: 1, status: 1, pulados: 0, orfaos: [], config: true, avisos: [], dryRun: undefined });
+  assert.deepEqual({ ...resumo, dryRun: undefined }, { capturas: 1, capturasPuladas: 0, leads: 1, status: 1, pulados: 0, orfaos: [], orfaosDetalhe: [], duplicados: [], idsTrocados: [], config: true, avisos: [], dryRun: undefined });
 });
 
 test('--dry-run sobre um banco já preenchido não muda nenhuma tabela', async () => {
@@ -205,6 +205,9 @@ test('registro com a chave de outra identidade do lead acha o lead', async () =>
   assert.deepEqual(resumo.orfaos, []);
   assert.equal(resumo.leads, 1);
   assert.equal((await store.getLead(ID_A)).status, 'subir');
+  // O CRM antigo mostrava este lead com o id do registro; no banco o id é o da primeira captura.
+  assert.deepEqual(resumo.idsTrocados, [{ de: idOsm, para: ID_A }]);
+  assert.deepEqual(resumo.duplicados, []);
 });
 
 test('arquivo de status inválido interrompe antes de gravar qualquer coisa', async () => {
@@ -255,4 +258,70 @@ test('lerArgumentos: opção desconhecida ou --dir sem valor é erro em portugu�
   assert.throws(() => lerArgumentos(['--apagar']), /desconhecid/i);
   assert.throws(() => lerArgumentos(['--dir']), /--dir/);
   assert.throws(() => lerArgumentos(['--dir', '--dry-run']), /--dir/);
+});
+
+// Um lead com duas identidades (Maps + OSM, mesmo telefone), para os testes de registro repetido.
+const capturasDoisIds = () => ({
+  'maps-a': captura([doMaps('Barbearia A', '0xaa:0x1')]),
+  'osm-a': { fonte: 'osm', consulta: 'osm', capturado_em: '2026-12-02T10:00:00.000Z', leads: [{ nome: 'Barbearia A', telefone: '33988398451', osm_url: 'https://www.openstreetmap.org/node/1', capturado_em: '2026-12-02T10:00:00.000Z' }] },
+});
+const ID_OSM = createHash('sha256').update('osm:https://www.openstreetmap.org/node/1').digest('hex');
+
+test('dois registros no mesmo lead: vale só o da regra antiga, em qualquer ordem do arquivo', async () => {
+  const doMapsReg = registro({ status: 'criar', notas: 'do maps', historico: [entrada('2026-12-05T10:00:00.000Z')] });
+  const doOsmReg = registro({ status: 'subir', notas: 'do osm', historico: [entrada('2026-12-09T10:00:00.000Z')] });
+  for (const stages of [{ [ID_A]: doMapsReg, [ID_OSM]: doOsmReg }, { [ID_OSM]: doOsmReg, [ID_A]: doMapsReg }]) {
+    const dir = await pastaDeDados({ capturas: capturasDoisIds(), stages });
+    const { banco, store } = novoBanco();
+    const resumo = await importar({ dataDir: dir, banco, precos });
+    const lead = await store.getLead(ID_A);
+    assert.equal(lead.status, 'criar');
+    assert.equal(lead.notas, 'do maps');
+    assert.equal(resumo.status, 1);
+    assert.deepEqual(resumo.duplicados, [{ id: ID_OSM, usado: ID_A }]);
+    assert.deepEqual(resumo.idsTrocados, []);
+    assert.deepEqual(resumo.orfaos, []);
+  }
+});
+
+test('registro só na identidade alternativa: o status chega e idsTrocados diz de qual id para qual', async () => {
+  const dir = await pastaDeDados({ capturas: capturasDoisIds(), stages: { [ID_OSM]: registro({ status: 'aceitou' }) } });
+  const { banco, store } = novoBanco();
+  const resumo = await importar({ dataDir: dir, banco, precos });
+  assert.equal((await store.getLead(ID_A)).status, 'aceitou');
+  assert.deepEqual(resumo.idsTrocados, [{ de: ID_OSM, para: ID_A }]);
+  assert.deepEqual(resumo.duplicados, []);
+});
+
+test('órfão traz status, nº de entradas e data da última entrada (sem dados pessoais)', async () => {
+  const sem = 'e'.repeat(64), semHistorico = 'd'.repeat(64);
+  const dir = await pastaDeDados({
+    capturas: { 'maps-a': captura([doMaps('Barbearia A', '0xaa:0x1')]) },
+    stages: {
+      [sem]: registro({ status: 'cliente', notas: 'telefone 33 99999-0000', historico: [entrada('2026-12-01T10:00:00.000Z'), entrada('2026-12-08T10:00:00.000Z')] }),
+      [semHistorico]: registro({ status: 'aceitou' }),
+    },
+  });
+  const { banco } = novoBanco();
+  const resumo = await importar({ dataDir: dir, banco, precos });
+  assert.deepEqual(resumo.orfaos, [sem, semHistorico]);
+  assert.deepEqual(resumo.orfaosDetalhe, [
+    { id: sem, status: 'cliente', entradas: 2, ultimaEm: '2026-12-08T10:00:00.000Z' },
+    { id: semHistorico, status: 'aceitou', entradas: 0, ultimaEm: null },
+  ]);
+  assert.doesNotMatch(JSON.stringify(resumo.orfaosDetalhe), /99999|telefone|Barbearia/);
+});
+
+test('--dir para uma pasta que não existe falha em português e não grava nada', async () => {
+  const { banco, supabase } = novoBanco();
+  const inexistente = path.join(os.tmpdir(), 'crm-importar-nao-existe-' + Date.now());
+  await assert.rejects(importar({ dataDir: inexistente, banco, precos }), (erro) => /não existe/.test(erro.message) && /--dir/.test(erro.message));
+  await assert.rejects(importar({ dataDir: inexistente, banco, precos, dryRun: true }), /não existe/);
+  assert.equal(supabase.tabelas.crm_config.length, 0);
+});
+
+test('--dir para uma pasta que não é a crm/data (sem capturas nem config.json) também falha', async () => {
+  const vazia = await fs.mkdtemp(path.join(os.tmpdir(), 'crm-importar-vazia-'));
+  const { banco } = novoBanco();
+  await assert.rejects(importar({ dataDir: vazia, banco, precos }), /não parece ser a crm\/data/);
 });

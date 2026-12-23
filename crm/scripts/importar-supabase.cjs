@@ -118,7 +118,19 @@ function comRegistro(lead, registro) {
   return { ...lead, ...campos };
 }
 
+// --dir errado (pasta que não existe, ou que não é a crm/data) não pode "importar nada com sucesso".
+async function conferirPasta(dataDir) {
+  const existe = (caminho) => fs.stat(caminho).then(() => true, () => false);
+  if (!(await fs.stat(dataDir).then((info) => info.isDirectory(), () => false))) {
+    throw fail(400, `A pasta ${dataDir} não existe. Confira o caminho de --dir.`);
+  }
+  if (!(await existe(path.join(dataDir, 'capturas'))) && !(await existe(path.join(dataDir, 'config.json')))) {
+    throw fail(400, `A pasta ${dataDir} não tem a subpasta capturas nem o config.json: não parece ser a crm/data. Confira o caminho de --dir.`);
+  }
+}
+
 async function importar({ dataDir, banco, precos, dryRun = false }) {
+  await conferirPasta(dataDir);
   // Tudo que vem de arquivo é lido e conferido antes da primeira gravação.
   const { capturas, avisos } = await lerCapturas(path.join(dataDir, 'capturas'));
   const registros = await lerRegistros(dataDir);
@@ -135,14 +147,36 @@ async function importar({ dataDir, banco, precos, dryRun = false }) {
     importadas++;
   }
 
+  // Um registro por lead, pela regra do CRM antigo: a primeira identidade do lead (na ordem de
+  // identidades) que tem registro. Os outros registros do mesmo lead não valem e viram duplicados.
+  const leadsAgora = await alvo.listarLeads();
+  const dono = new Map();
+  for (const lead of leadsAgora) for (const chave of [lead.id, ...lead.identidades]) if (!dono.has(chave)) dono.set(chave, lead);
+  const plano = [], duplicados = [], orfaosDetalhe = [], idsTrocados = [];
+  const usados = new Map(); // id do lead → chave do registro escolhido
+  for (const lead of leadsAgora) {
+    const chave = lead.identidades.find((k) => Object.hasOwn(registros, k)) ?? (Object.hasOwn(registros, lead.id) ? lead.id : undefined);
+    if (chave === undefined) continue;
+    usados.set(lead.id, chave);
+    plano.push({ leadId: lead.id, chave });
+    if (chave !== lead.id) idsTrocados.push({ de: chave, para: lead.id });
+  }
+  for (const [chave, registro] of Object.entries(registros)) {
+    const lead = dono.get(chave);
+    if (!lead) {
+      const ultima = ultimaEntrada(registro.historico);
+      orfaosDetalhe.push({ id: chave, status: registro.status, entradas: registro.historico.length, ultimaEm: Number.isFinite(ultima) ? new Date(ultima).toISOString() : null });
+    } else if (usados.get(lead.id) !== chave) duplicados.push({ id: chave, usado: usados.get(lead.id) });
+  }
+  const orfaos = orfaosDetalhe.map((o) => o.id);
+
   let gravados = 0, pulados = 0;
-  const orfaos = [];
-  for (const [id, registro] of Object.entries(registros)) {
+  for (const { leadId, chave } of plano) {
+    const registro = registros[chave];
     let feito = false;
     for (let tentativa = 0; tentativa < TENTATIVAS && !feito; tentativa++) {
-      const leads = await alvo.listarLeads();
-      const lead = leads.find((item) => item.id === id) ?? leads.find((item) => item.identidades.includes(id));
-      if (!lead) { orfaos.push(id); feito = true; break; }
+      const lead = (await alvo.listarLeads()).find((item) => item.id === leadId);
+      if (!lead) { feito = true; break; } // apagado por fora do CRM: nada onde gravar
       // O banco ganha se alguém mexeu no lead depois do último passo guardado no arquivo.
       if (ultimaEntrada(lead.historico) > ultimaEntrada(registro.historico)) { pulados++; feito = true; break; }
       const novo = comRegistro(lead, registro);
@@ -160,7 +194,7 @@ async function importar({ dataDir, banco, precos, dryRun = false }) {
 
   return {
     capturas: importadas, capturasPuladas, leads: (await alvo.listarLeads()).length,
-    status: gravados, pulados, orfaos, config: configGravada, avisos,
+    status: gravados, pulados, orfaos, orfaosDetalhe, duplicados, idsTrocados, config: configGravada, avisos,
   };
 }
 
@@ -180,6 +214,7 @@ function lerArgumentos(argv) {
 
 async function principal(argv) {
   const { dir, dryRun } = lerArgumentos(argv);
+  await conferirPasta(dir); // antes de ler o .env ou falar com o banco
   // Só aqui o .env é lido e o cliente do Supabase é criado.
   const { carregarEnv, criarSupabase } = require('../lib/env.cjs');
   carregarEnv();
@@ -189,8 +224,12 @@ async function principal(argv) {
   console.log(`  Capturas ${dryRun ? 'a importar' : 'importadas'}: ${r.capturas} (já no banco, puladas: ${r.capturasPuladas})`);
   console.log(`  Leads no banco ao final: ${r.leads}`);
   console.log(`  Registros de status ${dryRun ? 'a gravar' : 'gravados'}: ${r.status} (mantidos do banco: ${r.pulados})`);
-  console.log(`  Registros sem lead (órfãos): ${r.orfaos.length}`);
-  for (const id of r.orfaos) console.log(`    ${id}`);
+  console.log(`  Registros sem lead (órfãos): ${r.orfaosDetalhe.length}`);
+  for (const o of r.orfaosDetalhe) console.log(`    ${o.id} status=${o.status} histórico=${o.entradas} entradas, última em ${o.ultimaEm ?? 'sem data'}`);
+  console.log(`  Registros repetidos no mesmo lead (não aplicados): ${r.duplicados.length}`);
+  for (const d of r.duplicados) console.log(`    ${d.id} (valeu o registro ${d.usado})`);
+  console.log(`  Leads cujo id mudou: ${r.idsTrocados.length}${r.idsTrocados.length ? ' (renomeie as pastas de anexos e confira a fila: de -> para)' : ''}`);
+  for (const t of r.idsTrocados) console.log(`    ${t.de} -> ${t.para}`);
   console.log(`  Configuração ${dryRun ? 'seria gravada' : 'gravada'}: ${r.config ? 'sim' : 'não (o banco já tem ou não há config.json)'}`);
   for (const aviso of r.avisos) console.log(`  Aviso: ${aviso}`);
 }
