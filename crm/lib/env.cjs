@@ -1,9 +1,13 @@
-// Carrega o .env (raiz do repo e crm/) e monta o cliente do Supabase.
+// Carrega o .env (crm/ e raiz do repo) e monta o cliente do Supabase.
 // Precedência: o que já está no ambiente vence os arquivos, e o .env da raiz vence o crm/.env
-// (o primeiro arquivo que trouxer a variável vale). Use um arquivo só, de preferência o da raiz.
-// As variáveis do Supabase (a chave secreta abre os dados de todos os leads) NÃO ficam em
-// process.env: todo processo filho (o claude da criação, o next build, shot.cjs, hero_video.py)
-// herdaria a chave. Elas voltam só no objeto de carregarEnv, que vai a credenciais/criarSupabase.
+// (o primeiro arquivo que trouxer a variável vale). Use um arquivo só: o recomendado é o crm/.env,
+// que o Next não lê. O .env da raiz também funciona (as chaves são esvaziadas neste processo).
+// As variáveis do Supabase (a chave secreta abre os dados de todos os leads) ficam em process.env
+// VAZIAS, nunca com o valor: todo processo filho (o claude da criação, o next build, shot.cjs,
+// hero_video.py) herdaria a chave. Elas voltam só no objeto de carregarEnv, que vai a
+// credenciais/criarSupabase. Esvaziar em vez de apagar importa: o next build roda na raiz e carrega
+// o .env de lá sozinho (@next/env), mas só preenche variável que NÃO existe no ambiente; apagada,
+// a chave voltaria para o build e o código de página escrito pela IA poderia publicá-la no HTML.
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseEnv } = require('node:util');
@@ -16,7 +20,7 @@ const CHAVES = ['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY'];
 const DO_SUPABASE = /^(NEXT_PUBLIC_)?SUPABASE_/;
 
 // Devolve o ambiente mais os arquivos. O resto (PORT, CLAUDE_BIN, LEAD_SCRAPER_DIR...) entra em
-// process.env como antes; o que é do Supabase sai de process.env, mesmo que tenha vindo do ambiente.
+// process.env como antes; o que é do Supabase fica vazio em process.env, mesmo que tenha vindo do ambiente.
 function carregarEnv(pastas = PASTAS_PADRAO) {
   const env = {};
   for (const pasta of pastas) {
@@ -24,9 +28,10 @@ function carregarEnv(pastas = PASTAS_PADRAO) {
     if (!fs.existsSync(arquivo)) continue;
     for (const [nome, valor] of Object.entries(parseEnv(fs.readFileSync(arquivo, 'utf8')))) env[nome] ??= valor;
   }
-  Object.assign(env, process.env);
+  // Vazio no ambiente = esvaziado por uma chamada anterior: não vale como valor e não esconde o arquivo.
+  for (const [nome, valor] of Object.entries(process.env)) if (valor !== '' || !DO_SUPABASE.test(nome)) env[nome] = valor;
   for (const [nome, valor] of Object.entries(env)) {
-    if (DO_SUPABASE.test(nome)) delete process.env[nome];
+    if (DO_SUPABASE.test(nome)) process.env[nome] = '';
     else process.env[nome] ??= valor;
   }
   return env;

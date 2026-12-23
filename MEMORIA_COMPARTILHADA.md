@@ -23,7 +23,8 @@ anexos) e o backup de antes da importação. Mensagem de commit do Matheus é se
 - **Projeto Supabase:** criado pelo Matheus. Credenciais no `.env` da **raiz** (fora do git):
   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (não usada pelo servidor),
   `SUPABASE_SECRET_KEY`. `lib/env.cjs` também aceita `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`
-  e lê também `crm/.env` (a raiz vence; use um arquivo só). Nunca ler nem imprimir o `.env`.
+  e lê também `crm/.env` (a raiz vence; use um arquivo só, de preferência `crm/.env`, que o Next
+  não lê; o da raiz funciona porque o CRM esvazia as chaves no próprio processo). Nunca ler nem imprimir o `.env`.
 
 ### Estado por tarefa (todas concluídas)
 
@@ -47,8 +48,9 @@ anexos) e o backup de antes da importação. Mensagem de commit do Matheus é se
   (porta 3299, encerrado): 29 leads, configuração e 1 captura.
 - **Fix wave da revisão final (22/12/2026):**
   - `32737ce` — a chave secreta não fica mais em `process.env`: `carregarEnv` lê os `.env` com
-    `util.parseEnv` e devolve um objeto (as variáveis `SUPABASE_*`/`NEXT_PUBLIC_SUPABASE_*` saem
-    de `process.env`, as outras — `CLAUDE_BIN`, `LEAD_SCRAPER_DIR`... — entram como antes);
+    `util.parseEnv` e devolve um objeto (as variáveis `SUPABASE_*`/`NEXT_PUBLIC_SUPABASE_*` ficam
+    VAZIAS em `process.env`, nunca apagadas: o `next build` roda na raiz e o `@next/env` recarrega o
+    `.env` de lá, mas só preenche variável inexistente; as outras — `CLAUDE_BIN`, `LEAD_SCRAPER_DIR`... — entram como antes);
     `server.cjs` e o importador passam esse objeto a `criarSupabase`. Nenhum processo filho
     (claude, next build, shot.cjs, hero_video.py) herda a chave. O agente biolink nega
     `Read(/crm/.env*)` e `Read(**/.env*)`, e a criação vigia os `.env*` da raiz e de `crm/`
@@ -69,7 +71,7 @@ anexos) e o backup de antes da importação. Mensagem de commit do Matheus é se
 
 1. `git fetch` e `git switch main` + `git pull` (ou `git switch supabase-sync`); em `crm/`:
    `npm install` (dependência nova `@supabase/supabase-js`).
-2. Copiar o `.env` da raiz do outro PC (não vem pelo git; modelo em `crm/.env.example`).
+2. Copiar o `.env` (de preferência `crm/.env`) do outro PC (não vem pelo git; modelo em `crm/.env.example`).
 3. Testes (de `crm/`): `npm test` (todos verdes; 3 testes pulados são preexistentes).
 4. **Antes de usar o CRM nesse PC**, importar o `crm/data/` dele: `node scripts/importar-supabase.cjs
    --dry-run` primeiro, conferir as contagens, depois sem `--dry-run` (ver `crm/README.md`).
@@ -101,7 +103,7 @@ anexos) e o backup de antes da importação. Mensagem de commit do Matheus é se
 ### Pendências do Matheus
 
 - **Importar o `crm/data/` do OUTRO PC** (rodar `--dry-run` antes), antes de usar o CRM nele.
-- No outro PC: `npm install` em `crm/` (dependência nova) e copiar o `.env` da raiz.
+- No outro PC: `npm install` em `crm/` (dependência nova) e copiar o `.env` (de preferência `crm/.env`).
 - Avançar o `main` do GitHub para o fim do fix wave (o controlador faz o push).
 - Credencial do GitHub: se o push der 403 de novo, reautenticar (Credential Manager).
 
@@ -120,6 +122,13 @@ anexos) e o backup de antes da importação. Mensagem de commit do Matheus é se
   `primary key (id)`) como coluna; `instante()` do falso só entende UTC.
 - T6: o importador relê a tabela inteira por registro (único uso, poucos leads); fonte
   desconhecida derruba o arquivo com aviso enganoso.
+
+## Decisão: CRM local (22/12/2026)
+
+Matheus decidiu manter o CRM rodando localmente em cada PC, com os leads compartilhados pelo
+Supabase. A Vercel serve só para as páginas dos clientes (`app/<slug>/`). Painel online, login e
+uso pelo celular ficam fora do escopo: o CRM usa Playwright, Baileys, o CLI `claude` local e o
+disco local, então não roda na Vercel. Rever só se ele pedir.
 
 ## Fora do escopo (spec)
 
