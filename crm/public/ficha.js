@@ -30,6 +30,8 @@ function chipLink(tipo, texto, endereco) {
   a.append(icone, el('span', '', texto));
   return a;
 }
+// Sem http(s) na frente, o link vira https://; vazio fica vazio.
+const normalizarLink = (valor) => { const v = valor.trim(); return v && !/^https?:\/\//i.test(v) ? `https://${v}` : v; };
 const temSite = (lead) => Boolean(linkSeguro('', lead.site ?? ''));
 const quando = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR'); };
 
@@ -81,6 +83,34 @@ function blocoDados(lead) {
     linha.append(...links);
     bloco.append(linha);
   }
+  return bloco;
+}
+
+// Outros links do lead (agenda, TikTok, cardápio…): vale em qualquer status. Em Criar biolink os links já têm campo próprio.
+function blocoLinks(lead) {
+  const bloco = el('div'), campo = el('input'), salvar = el('button', 'btn red', 'Salvar link'), abrir = el('button', 'btn', '+ Adicionar link');
+  const linha = el('div', 'row');
+  campo.type = 'text';
+  campo.maxLength = 2000;
+  campo.placeholder = 'https://…';
+  campo.setAttribute('aria-label', 'Novo link');
+  linha.hidden = true;
+  linha.append(campo, salvar);
+  abrir.onclick = () => { abrir.hidden = true; linha.hidden = false; campo.focus(); };
+  salvar.onclick = async () => {
+    aviso('');
+    const url = normalizarLink(campo.value);
+    try {
+      if (!url || !linkSeguro('', url)) throw new Error('Informe um link válido (http:// ou https://).');
+      const atuais = lead.links ?? [];
+      if (atuais.includes(url)) throw new Error('Esse link já está no lead.');
+      if (atuais.length >= 20) throw new Error('O lead aceita até 20 links.');
+      renderFicha((await api(`/api/leads/${lead.id}`, { method: 'PATCH', body: { dados: { links: [...atuais, url] } } })).lead);
+      await recarregar();
+    } catch (erro) { aviso(erro.message); }
+  };
+  campo.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); salvar.click(); } };
+  bloco.append(abrir, linha);
   return bloco;
 }
 
@@ -230,7 +260,7 @@ function renderFicha(lead) {
   const acoes = el('div');
   acoesDaFicha[lead.status]?.(lead, acoes);
 
-  ficha.replaceChildren(topo, faixa, vida, situacao, blocoDados(lead), blocoConferencia(lead), ...(lead.analise ? [blocoAnalise(lead.analise)] : []),
+  ficha.replaceChildren(topo, faixa, vida, situacao, blocoDados(lead), ...(lead.status === 'criar' ? [] : [blocoLinks(lead)]), blocoConferencia(lead), ...(lead.analise ? [blocoAnalise(lead.analise)] : []),
     acoes, ...(lead.slug ? [] : [blocoPaginaExterna(lead)]), blocoStatus(lead), blocoNotas(lead), blocoHistorico(lead));
 }
 

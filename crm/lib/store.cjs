@@ -302,7 +302,10 @@ function createStore(banco, { precos }) {
     for (const campo of ['site', 'instagram', 'google_maps_url']) {
       if (limpo[campo] && !/^https?:\/\/[^\s/]+/i.test(limpo[campo])) throw fail(400, `O link de ${campo === 'site' ? 'site' : campo === 'instagram' ? 'Instagram' : 'Google Maps'} precisa começar com http:// ou https://.`);
     }
-    const bruto = { ...Object.fromEntries(Object.entries(limpo).filter(([, valor]) => valor)), origem: 'Manual', capturado_em: new Date().toISOString() };
+    if (entrada.links !== undefined && !Array.isArray(entrada.links)) throw fail(400, 'Os links devem ser uma lista.');
+    const links = (entrada.links ?? []).map((l) => (typeof l === 'string' ? l.trim() : l)).filter((l) => l !== '');
+    if (links.length > 20 || !links.every((l) => linkValido(l) && /^https?:\/\/[^\s/]+/i.test(l))) throw fail(400, 'Os links devem começar com http:// ou https:// (até 20).');
+    const bruto = { ...Object.fromEntries(Object.entries(limpo).filter(([, valor]) => valor)), ...(links.length && { links: [...new Set(links)] }), origem: 'Manual', capturado_em: new Date().toISOString() };
     const telefone = normalizePhone(bruto.telefone);
     const { leads } = await listLeads();
     const idMaps = bruto.google_maps_url && identidade(bruto, '', 0);

@@ -226,6 +226,14 @@ test('lead manual entra como Avaliar, vira @ em link e recusa telefone repetido'
   await assert.rejects(store.criarLead({ nome: 'X', site: 'javascript:alert(1)' }), { status: 400 });
 });
 
+test('lead manual guarda outros links e recusa link que não é http', async () => {
+  const { store } = await novaLoja();
+  const lead = await store.criarLead({ nome: 'Com Links', links: ['https://tiktok.com/@a', ' https://agenda.com/a ', '', 'https://tiktok.com/@a'] });
+  assert.deepEqual(lead.links, ['https://tiktok.com/@a', 'https://agenda.com/a']);
+  await assert.rejects(store.criarLead({ nome: 'Ruim', links: ['javascript:alert(1)'] }), { status: 400 });
+  await assert.rejects(store.criarLead({ nome: 'Ruim 2', links: 'https://x.com' }), { status: 400 });
+});
+
 // --- Banco compartilhado entre computadores ---
 
 test('dois computadores mudando o mesmo lead não perdem nenhuma alteração', async () => {

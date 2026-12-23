@@ -181,7 +181,14 @@ kanban.addEventListener('dragend', () => { arrastado = null; limparSobre(); });
 
 // Novo lead digitado à mão: grava no servidor, recarrega e abre a ficha.
 const formNovo = $('#n-form');
-$('#novo-lead').onclick = () => { formNovo.reset(); aviso('', false, $('#n-aviso')); $('#novo').showModal(); $('#n-nome').focus(); };
+const novoCampoLink = () => {
+  const campo = Object.assign(el('input'), { className: 'n-link', type: 'text', maxLength: 2000, placeholder: 'https://…', autocomplete: 'off' });
+  campo.setAttribute('aria-label', 'Outro link');
+  $('#n-links').append(campo);
+  return campo;
+};
+$('#n-add-link').onclick = () => novoCampoLink().focus();
+$('#novo-lead').onclick = () => { formNovo.reset(); $('#n-links').replaceChildren(); aviso('', false, $('#n-aviso')); $('#novo').showModal(); $('#n-nome').focus(); };
 $('#n-cancelar').onclick = () => $('#novo').close();
 $('#novo').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 formNovo.onsubmit = async (e) => {
@@ -190,7 +197,7 @@ formNovo.onsubmit = async (e) => {
   botao.disabled = true;
   aviso('', false, $('#n-aviso'));
   try {
-    const { lead } = await api('/api/leads', { method: 'POST', body: Object.fromEntries(new FormData(formNovo)) });
+    const { lead } = await api('/api/leads', { method: 'POST', body: { ...Object.fromEntries(new FormData(formNovo)), links: $$('#n-links .n-link').map((c) => normalizarLink(c.value)).filter(Boolean) } });
     $('#novo').close();
     await recarregar();
     irPara('leads');
