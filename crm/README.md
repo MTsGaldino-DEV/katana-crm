@@ -2,9 +2,12 @@ Katana, o CRM de biolink: capta barbearias, acompanha cada uma até virar client
 
 ## Preparar o banco (uma vez)
 
-Ordem: **migrations → importar → iniciar**.
+Ordem: **dependências → migrations → importar → iniciar**.
 
-1. **Variáveis.** Copie `crm\.env.example` para `.env` na raiz do repositório (ou em `crm\`) e preencha `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` com os valores do painel do Supabase (Project Settings → API Keys). O `.env` nunca vai para o git. A chave secreta fica só no servidor local e nunca é enviada ao navegador; a chave publicável não é usada pelo CRM. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` também valem como nomes alternativos.
+0. **Dependências.** Depois de puxar o repositório (`git pull`), rode `npm install` dentro de `crm` em cada computador: o banco usa o pacote `@supabase/supabase-js`, que não vem pelo git.
+1. **Variáveis.** Copie `crm\.env.example` para `.env` na raiz do repositório (ou em `crm\`) e preencha `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SECRET_KEY` com os valores do painel do Supabase (Project Settings → API Keys). O `.env` nunca vai para o git: copie-o à mão para cada computador. A chave secreta fica só no servidor local e nunca é enviada ao navegador; a chave publicável não é usada pelo CRM. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` também valem como nomes alternativos.
+   - **Um arquivo só.** Se existirem os dois (`.env` da raiz e `crm\.env`), cada variável vale do primeiro que a tiver: **a raiz vence**. Uma variável já definida no ambiente (por exemplo, `set PORT=3300`) vence os dois arquivos.
+   - **A chave não sai do servidor.** As variáveis do Supabase são lidas para um objeto do servidor e **não** ficam no ambiente do processo: o Claude da criação, o `next build`, o `shot.cjs` e o `hero_video.py` não herdam a chave. As outras variáveis do `.env` (`CLAUDE_BIN`, `LEAD_SCRAPER_DIR`...) continuam valendo como antes. O Claude da criação também não pode ler nenhum `.env` (nem o da raiz, nem o de `crm\`).
 2. **Migrations.** No SQL Editor do Supabase, rode à mão, nesta ordem e uma vez cada (podem ser repetidas sem erro): `supabase\migrations\0001_crm.sql` (tabelas e segurança por linha) e `supabase\migrations\0002_privilegios.sql` (permissão da chave secreta nas tabelas; sem ela toda consulta falha com `permission denied`, código 42501).
 3. **Importar** o `crm\data\` deste computador (veja abaixo).
 4. **Iniciar** o CRM.
@@ -24,15 +27,21 @@ Opções: `--dry-run` simula tudo e não grava nada; `--dir <pasta>` aponta para
 - leads no banco ao final;
 - registros de status a gravar (e quantos foram mantidos do banco);
 - registros sem lead (órfãos), com o id de cada um: não são importados;
+- registros repetidos no mesmo lead (não aplicados), com o registro que valeu;
+- leads cujo id mudou (`de -> para`): renomeie a pasta `crm\data\anexos\<id antigo>` para o id novo e confira a fila;
 - se a configuração (`config.json`) seria gravada, e avisos de arquivos de captura que não puderam ser lidos.
 
 É seguro rodar de novo: capturas que já estão no banco são puladas, registros iguais não são regravados e a configuração só entra se o banco ainda não tiver uma. Se um lead já tem no banco uma versão mais nova (a última entrada do `historico` é mais recente que a do arquivo), o banco vence e o registro é contado como "mantido do banco". Se um arquivo de status ou de configuração estiver ilegível ou inválido, o script para antes de gravar qualquer coisa.
 
 **Rode em cada computador que tem um `crm\data\` próprio:** a pasta não vai pelo git, então cada PC sobe o que tem.
 
+**Segundo computador (o banco já tem leads).** Para cada lead que os dois PCs têm, o importador compara a última entrada do `historico` do banco com a do arquivo: se a do banco for mais nova, o banco fica; se a do arquivo for mais nova **ou igual**, o registro do arquivo é gravado por cima. `Excluir` um lead não cria entrada no histórico, então uma exclusão feita no banco não conta como "mais nova". Por isso: **rode a importação deste PC antes de começar a usar o CRM no banco**, e sempre com `--dry-run` primeiro.
+
 ## Onde ficam os dados
 
 No Supabase: leads, status, histórico, capturas e configuração (preços, contas e mensagens). Depois da importação, `crm\data\` vira só um backup: o CRM não lê mais `capturas\.crm\stages.json` nem `config.json` como fonte. A pasta não vai para o git; guarde-a até conferir o banco.
+
+Os leads de fontes diferentes se juntam pelo telefone: cada lead guarda **um só** telefone para isso (`telefoneChave`, o primeiro que chegou). Um telefone diferente que uma captura posterior trouxer não entra nessa junção.
 
 Continuam locais, neste computador: `fila.json` (o que ele está rodando), `anexos\`, `maps-bruto\` e as sessões do WhatsApp e do Instagram (`%LOCALAPPDATA%\prospec-crm`).
 
