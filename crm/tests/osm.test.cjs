@@ -7,6 +7,7 @@ const { createOsm } = require('../lib/osm.cjs');
 const { createServer } = require('../server.cjs');
 const { criarBanco } = require('../lib/banco.cjs');
 const { supabaseFalso } = require('./fixtures/supabase-falso.cjs');
+const { encerrar } = require('./fixtures/encerrar.cjs');
 
 const doOsm = (extra = {}) => ({
   nome: 'Barbearia do Zé', telefone: '+5533988398451', endereco: 'Rua A, 10', site: null, instagram: null,
@@ -18,8 +19,7 @@ async function abrir(t, osm) {
   const server = createServer({ banco: criarBanco(supabaseFalso()), dataDir, osm });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
-    await new Promise((resolve) => server.close(resolve));
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await encerrar(server, dataDir);
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const json = async (url, opcoes) => {

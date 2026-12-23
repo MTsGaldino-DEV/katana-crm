@@ -9,6 +9,7 @@ const { createServer } = require('../server.cjs');
 const { criarBanco } = require('../lib/banco.cjs');
 const { supabaseFalso } = require('./fixtures/supabase-falso.cjs');
 const { semear } = require('./fixtures/semear.cjs');
+const { encerrar } = require('./fixtures/encerrar.cjs');
 
 const doMaps = (nome, lugar, extra = {}) => ({
   nome, telefone: `(33) 9${lugar.charCodeAt(0)}00-0000`, endereco: `Rua ${lugar}, 1`, site: null,
@@ -27,9 +28,7 @@ async function abrirUi(t, leads, { largura = 1280, servidor = {} } = {}) {
   const browser = await chromium.launch();
   t.after(async () => {
     await browser.close();
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await encerrar(server, dataDir);
   });
   const page = await browser.newPage({ viewport: { width: largura, height: 800 } });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (rota) => rota.abort());
@@ -391,11 +390,14 @@ test('botão do Instagram copia a mensagem e Enviei anda o status', async (t) =>
   await irParaKanban(page);
   await cartoes(page, 'avaliar').first().click();
   await page.locator('#ficha button', { hasText: 'Aprovar' }).click();
+  // Espera a ficha terminar de se redesenhar com o status novo: um redesenho atrasado trocaria o botão no meio do clique abaixo.
+  await page.locator('#ficha .pill', { hasText: 'Preparar' }).waitFor();
   // a página é feita por fora: o dono cola o link e libera o envio
   await page.evaluate(async ([id, hoje]) => {
     await api('/api/leads/' + id, { method: 'PATCH', body: { dados: { instagram: 'https://www.instagram.com/mk/', publicUrl: 'https://previas.pages.dev/mk' } } });
   }, [await page.evaluate(() => leads[0].id), hoje]);
-  await page.evaluate(() => abrirFicha(leads[0].id));
+  // mudarStatus('enviar') consulta a lista em memória (leads): sem recarregar, ela não tem o link e o app abre o diálogo de link.
+  await page.evaluate(async () => { await recarregar(); await abrirFicha(leads[0].id); });
   await page.locator('#ficha button', { hasText: 'Pronto para enviar' }).click();
 
   const mensagem = page.locator('#ficha textarea[aria-label="Mensagem pronta"]');

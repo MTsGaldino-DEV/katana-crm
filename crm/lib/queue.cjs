@@ -103,8 +103,12 @@ function createQueue(dataDir, executores) {
 
     // Para os testes e para o encerramento: resolve quando não há mais nada rodando.
     async ocioso() {
-      while (rodando) await rodando;
-      await gravacao;
+      for (let ultima; ; ) {
+        while (rodando) await rodando;
+        ultima = gravacao;
+        await ultima;
+        if (!rodando && ultima === gravacao) return;
+      }
     },
   };
 }

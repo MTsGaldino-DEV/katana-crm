@@ -90,6 +90,20 @@ test('depois de reiniciar, o que rodava fica como interrompido', async (t) => {
   assert.equal(depois.situacao('b').estado, 'pronto');
 });
 
+test('ocioso só resolve com o fila.json final gravado e sem temporários', async (t) => {
+  const dir = await pasta(t);
+  const fila = createQueue(dir, {
+    criar: async (id, dados, progresso) => { progresso('quase'); }, // gravação de progresso sem await
+    ajustar: async () => {}, publicar: async () => {},
+  });
+  await fila.enfileirar('criar', 'a', {});
+  await fila.ocioso();
+  assert.deepEqual(await fs.readdir(dir), ['fila.json']);
+  const [item] = JSON.parse(await fs.readFile(path.join(dir, 'fila.json'), 'utf8'));
+  assert.equal(item.estado, 'pronto');
+  assert.equal(item.progresso, 'quase');
+});
+
 test('arquivo da fila ilegível não derruba o CRM', async (t) => {
   const dir = await pasta(t);
   await fs.writeFile(path.join(dir, 'fila.json'), '{lixo');

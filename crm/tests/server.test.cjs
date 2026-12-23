@@ -8,6 +8,7 @@ const { createServer } = require('../server.cjs');
 const { criarBanco } = require('../lib/banco.cjs');
 const { supabaseFalso } = require('./fixtures/supabase-falso.cjs');
 const { semear } = require('./fixtures/semear.cjs');
+const { encerrar } = require('./fixtures/encerrar.cjs');
 
 const doMaps = (nome, lugar) => ({
   nome, telefone: '(33) 98839-8451', endereco: 'Rua A, 1', site: null,
@@ -30,10 +31,7 @@ async function abrir(t, { capturarMaps, semente = true, supabase = supabaseFalso
       if (situacao.status !== 'running') break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    await new Promise((resolve) => server.close(resolve));
-    // A fila ainda grava o fila.json final depois que o item aparece como pronto: sem as tentativas, o rm corre com essa
-    // gravação e falha com ENOTEMPTY/EPERM (visto na suíte inteira, com os outros arquivos de teste em paralelo).
-    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await encerrar(server, dataDir);
   });
   const json = async (url, opcoes) => {
     const resposta = await fetch(base + url, opcoes);
@@ -188,8 +186,8 @@ test('anexo com pasta no nome ou extensão estranha é recusado', async (t) => {
 
 test('criar põe o lead em Criando e na fila', async (t) => {
   const criador = criadorFalso();
+  t.after(() => criador.liberar()); // antes do abrir: o encerramento dele espera a fila, que só termina com o portão aberto
   const { json, enviar } = await abrir(t, { criador });
-  t.after(() => criador.liberar());
   const id = await leadAprovado(json, enviar);
 
   assert.equal((await enviar('POST', `/api/leads/${id}/criar`, { ...respostas, instagram: 'dois ou mais' })).status, 400);

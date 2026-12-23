@@ -641,6 +641,7 @@ function createServer({
     server.on('close', () => previas.close());
   };
   server.whatsapp = whatsapp;
+  server.filaOciosa = () => fila.ocioso(); // só para os testes: espera a fila terminar e gravar o fila.json
   return server;
 }
 
