@@ -364,6 +364,12 @@ export default function Pagina() {
                     <li key={it.nome} className="border-b border-paper/[0.06] py-3 text-[0.95rem]">
                       <div className="flex items-baseline gap-2">
                         <span className="font-medium">{it.nome}</span>
+                        {it.emAlta && (
+                          <span className="inline-flex items-center gap-1 self-center rounded-full bg-gold/15 px-2 py-0.5 text-[0.6rem] font-bold tracking-[0.12em] text-gold-soft uppercase ring-1 ring-gold/30">
+                            <Flame className="size-3" aria-hidden="true" />
+                            Em alta
+                          </span>
+                        )}
                         {simples && (
                           <>
                             <span className="flex-1 translate-y-[-0.2em] border-b border-dotted border-paper/15" aria-hidden="true" />

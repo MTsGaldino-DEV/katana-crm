@@ -3,7 +3,7 @@
   valor null = "Consultar". aPartir marca preço mínimo.
 */
 export type Opcao = { quem?: "Equipe" | "Hernandes"; valor: number | null; tempo: string; aPartir?: boolean };
-export type Servico = { nome: string; desc?: string; opcoes: Opcao[] };
+export type Servico = { nome: string; desc?: string; emAlta?: boolean; opcoes: Opcao[] };
 export type Grupo = { grupo: string; nota?: string; itens: Servico[] };
 
 const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2 });
@@ -17,6 +17,7 @@ export const catalogo: Grupo[] = [
     itens: [
       {
         nome: "Corte de cabelo",
+        emAlta: true,
         desc: "Disfarçado, social, navalhado ou só de tesoura.",
         opcoes: [
           { quem: "Equipe", valor: 50, tempo: "30 min" },
@@ -51,6 +52,7 @@ export const catalogo: Grupo[] = [
     itens: [
       {
         nome: "Barboterapia",
+        emAlta: true,
         desc: "Protocolo premium: esfoliação da barba e da pele, toalha quente e vaporizador de ozônio, para a saúde da pele e dos fios.",
         opcoes: [
           { quem: "Equipe", valor: 80, tempo: "45 min" },
@@ -67,6 +69,7 @@ export const catalogo: Grupo[] = [
       },
       {
         nome: "Barba express",
+        emAlta: true,
         desc: "Alinhada na máquina de corte ou de acabamento, sem navalha e sem toalha quente.",
         opcoes: [
           { quem: "Equipe", valor: 40, tempo: "25 min" },
@@ -84,6 +87,7 @@ export const catalogo: Grupo[] = [
       },
       {
         nome: "Corte + barba",
+        emAlta: true,
         opcoes: [
           { quem: "Equipe", valor: 100, tempo: "1h" },
           { quem: "Hernandes", valor: null, tempo: "1h 10min" },
@@ -104,6 +108,7 @@ export const catalogo: Grupo[] = [
     itens: [
       {
         nome: "Consultoria visagista",
+        emAlta: true,
         desc: "O serviço mais completo: estilo, beleza e identidade, pensando na imagem pessoal e profissional que você deseja. São 2 encontros, para cabelo, barba e sobrancelha, com entrega de dossiê.",
         opcoes: [{ valor: 1500, tempo: "2h" }],
       },
@@ -117,6 +122,7 @@ export const catalogo: Grupo[] = [
       },
       {
         nome: "Corte visagista",
+        emAlta: true,
         desc: "Respeita a imagem que você deseja, com a explicação dos arquétipos para chegar ao formato certo.",
         opcoes: [
           { quem: "Equipe", valor: 150, tempo: "1h" },
